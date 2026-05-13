@@ -26,7 +26,12 @@ import { InsightsCarousel } from "@/components/insights-carousel";
 import { MemberContributions, StreakChip } from "@/components/gamification";
 import { motion } from "motion/react";
 import { useTransactions, useCategories } from "@/lib/hooks/use-data";
-import { useHousehold, useHouseholdMembers } from "@/lib/hooks/use-household";
+import {
+  useHousehold,
+  useHouseholdMembers,
+  useProfile,
+  useSession,
+} from "@/lib/hooks/use-household";
 import {
   deltaPct,
   groupByCategory,
@@ -55,7 +60,22 @@ import { toast } from "sonner";
 export default function OverviewPage() {
   const { data: hh } = useHousehold();
   const { data: members = [] } = useHouseholdMembers();
+  const { data: profile } = useProfile();
+  const { data: user } = useSession();
   const { data: categories = [] } = useCategories();
+
+  // Pick the friendliest name we have: profile display name → email handle.
+  // Falls back to an empty string so the greeting gracefully reads
+  // "Good evening" while the profile is still loading.
+  const nickname = React.useMemo(() => {
+    const raw =
+      profile?.display_name?.trim() ||
+      user?.email?.split("@")[0] ||
+      "";
+    if (!raw) return "";
+    // Just the first word — "Alex Smith" → "Alex" — feels more personal.
+    return raw.split(/\s+/)[0];
+  }, [profile?.display_name, user?.email]);
   const yearStart = isoDate(new Date(new Date().getFullYear(), 0, 1));
   const { data: txs = [], isLoading } = useTransactions({ from: yearStart });
 
@@ -248,7 +268,9 @@ export default function OverviewPage() {
                 <>
                   {greeting()},
                   <br className="md:hidden" />
-                  <span className="gradient-text-primary"> welcome back.</span>
+                  <span className="gradient-text-primary">
+                    {nickname ? ` ${nickname}.` : " welcome back."}
+                  </span>
                 </>
               }
               description={`Your ${monthLabel} so far`}
