@@ -7,6 +7,7 @@ import { Toaster } from "sonner";
 import { ColorThemeProvider } from "@/components/color-theme";
 import { PrivacyProvider } from "@/lib/privacy";
 import { FeatureFlagsProvider } from "@/lib/feature-flags";
+import { HomeTrackerProvider } from "@/lib/home-tracker";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [client] = React.useState(
@@ -27,8 +28,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <PrivacyProvider>
           <FeatureFlagsProvider>
             <QueryClientProvider client={client}>
-              {children}
-              <Toaster richColors position="top-center" closeButton />
+              <HomeTrackerProvider>
+                {children}
+                <Toaster richColors position="top-center" closeButton />
+              </HomeTrackerProvider>
             </QueryClientProvider>
           </FeatureFlagsProvider>
         </PrivacyProvider>

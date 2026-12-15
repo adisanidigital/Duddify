@@ -30,6 +30,7 @@ import {
   Search,
   Target,
   MessageCircle,
+  Hammer,
 } from "lucide-react";
 import { useFeatureFlags } from "@/lib/feature-flags";
 
@@ -38,11 +39,31 @@ type NavEntry = {
   label: string;
   keywords: string[];
   icon: any;
-  requiresFlag?: "ai" | "goals" | "investments";
+  requiresFlag?: "ai" | "goals" | "investments" | "homeTracker";
 };
 
 const NAV: NavEntry[] = [
   { href: "/", label: "Overview", keywords: ["home", "dashboard"], icon: LayoutDashboard },
+  {
+    href: "/home-tracker",
+    label: "Home & Renovation Tracker",
+    keywords: [
+      "house",
+      "home",
+      "renovation",
+      "loan",
+      "emi",
+      "downpayment",
+      "legal",
+      "plumbing",
+      "carpentry",
+      "water",
+      "parents",
+      "tracker",
+    ],
+    icon: Hammer,
+    requiresFlag: "homeTracker",
+  },
   { href: "/expenses", label: "Expenses", keywords: ["spend", "spending"], icon: Receipt },
   { href: "/income", label: "Income", keywords: ["earn", "salary"], icon: Wallet },
   {

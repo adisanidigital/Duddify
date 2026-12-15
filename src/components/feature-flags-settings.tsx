@@ -21,6 +21,7 @@ import {
   ShieldCheck,
   MessageCircle,
   NotebookPen,
+  Home,
 } from "lucide-react";
 
 const ITEMS: {
@@ -29,6 +30,13 @@ const ITEMS: {
   description: string;
   icon: React.ReactNode;
 }[] = [
+  {
+    key: "homeTracker",
+    label: "Home & Renovation Tracker",
+    description:
+      "Dedicated dynamic tracker derived from your Home category and notes — down payment, loan/EMIs, legal fees, water, plumbing, carpentry, parents' contributions & more.",
+    icon: <Home className="h-4 w-4 text-primary" />,
+  },
   {
     key: "ai",
     label: "AI coach",

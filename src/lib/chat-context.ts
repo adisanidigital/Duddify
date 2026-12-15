@@ -39,6 +39,12 @@ import {
   thisMonth,
 } from "@/lib/analytics";
 import { loggingStreak } from "@/lib/insights";
+import {
+  BUILTIN_HOME_BUCKETS,
+  computeHomeAnalytics,
+  DEFAULT_HOME_SETTINGS,
+  selectAndClassifyHomeTransactions,
+} from "@/lib/home-tracker";
 import { isoDate } from "@/lib/utils";
 
 export type ChatContext = {
@@ -151,6 +157,32 @@ export function buildChatContext({
       lines.push(
         `${c.category.name}: ${fmt(c.total)} across ${c.count} transactions${budgetNote}`
       );
+    }
+  }
+
+  // Aggregated Home & Renovation Tracker roll-up (no raw notes exposed)
+  const homeClassified = selectAndClassifyHomeTransactions(
+    txs,
+    categories,
+    DEFAULT_HOME_SETTINGS
+  );
+  if (homeClassified.length > 0) {
+    const homeSummary = computeHomeAnalytics(
+      homeClassified,
+      BUILTIN_HOME_BUCKETS,
+      members,
+      DEFAULT_HOME_SETTINGS
+    );
+    lines.push("");
+    lines.push("--- HOME & RENOVATION TRACKER SUMMARY ---");
+    lines.push(`Total Home Project Spend: ${fmt(homeSummary.totalProjectSpend)}`);
+    lines.push(`Couple Net Out-of-Pocket: ${fmt(homeSummary.coupleNetOutOfPocket)}`);
+    if (homeSummary.parentsContributionTotal > 0) {
+      lines.push(`Parents & Family Contributions: ${fmt(homeSummary.parentsContributionTotal)}`);
+    }
+    for (const bs of homeSummary.bucketSummaries) {
+      if (bs.total <= 0) continue;
+      lines.push(`  • ${bs.bucket.label}: ${fmt(bs.total)} (${bs.count} entries)`);
     }
   }
 

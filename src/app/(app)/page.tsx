@@ -24,6 +24,7 @@ import {
 import { PrivateValue } from "@/components/private-value";
 import { InsightsCarousel } from "@/components/insights-carousel";
 import { MemberContributions, StreakChip } from "@/components/gamification";
+import { HomeOverviewWidget } from "@/components/home-overview-widget";
 import { motion } from "motion/react";
 import { useTransactions, useCategories } from "@/lib/hooks/use-data";
 import {
@@ -369,6 +370,8 @@ export default function OverviewPage() {
           />
         </StaggerItem>
       </StaggerChildren>
+
+      <HomeOverviewWidget />
 
       {showNudge && (
         <Card className="border-primary/40 bg-primary/5">

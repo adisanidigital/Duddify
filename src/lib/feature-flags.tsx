@@ -14,6 +14,8 @@ export type FeatureFlags = {
   goals: boolean;
   /** Show the Investments tab + holdings table. */
   investments: boolean;
+  /** Show the Home & Renovation Tracker tab and Overview card. */
+  homeTracker: boolean;
 };
 
 const DEFAULTS: FeatureFlags = {
@@ -21,6 +23,7 @@ const DEFAULTS: FeatureFlags = {
   aiIncludeNotes: false,
   goals: true,
   investments: true,
+  homeTracker: true,
 };
 
 const STORAGE_KEY = "duddify.feature-flags";

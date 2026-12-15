@@ -25,6 +25,7 @@ import { PageMotion } from "@/components/motion";
 import { ReminderCard } from "@/components/reminder-card";
 import { SecuritySettings } from "@/components/security-settings";
 import { FeatureFlagsSettings } from "@/components/feature-flags-settings";
+import { HomeTrackerSettingsCard } from "@/components/home-tracker-settings";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 
 const CURRENCIES = [
@@ -294,6 +295,8 @@ export default function SettingsPage() {
       <SecuritySettings userLabel={profile?.display_name ?? profile?.email} />
 
       <FeatureFlagsSettings />
+
+      <HomeTrackerSettingsCard />
 
       <Card>
         <CardHeader>

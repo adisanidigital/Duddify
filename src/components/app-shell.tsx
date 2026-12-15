@@ -22,6 +22,7 @@ import {
   ListOrdered,
   Copy,
   FileBarChart,
+  Hammer,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,8 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { useHousehold, useProfile, useSession } from "@/lib/hooks/use-household";
+import { useRealtimeHouseholdSync } from "@/lib/hooks/use-data";
+import { useHomeTrackerSettings } from "@/lib/home-tracker";
 import { PrivacyToggle } from "@/components/private-value";
 import { BiometricGate } from "@/components/biometric-gate";
 import { CommandPalette } from "@/components/command-palette";
@@ -49,11 +52,17 @@ type NavItem = {
   label: string;
   icon: any;
   /** If set, item is hidden unless this feature-flag key is enabled. */
-  requiresFlag?: "ai" | "goals" | "investments";
+  requiresFlag?: "ai" | "goals" | "investments" | "homeTracker";
 };
 
 const NAV: NavItem[] = [
   { href: "/", label: "Overview", icon: LayoutDashboard },
+  {
+    href: "/home-tracker",
+    label: "Home Tracker",
+    icon: Hammer,
+    requiresFlag: "homeTracker",
+  },
   { href: "/expenses", label: "Expenses", icon: Receipt },
   { href: "/investments", label: "Investments", icon: TrendingUp, requiresFlag: "investments" },
   { href: "/income", label: "Income", icon: Wallet },
@@ -90,12 +99,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { data: session, isLoading: sLoading } = useSession();
   const { data: profile, isLoading: pLoading } = useProfile();
   const { data: household, isLoading: hLoading } = useHousehold();
+  useRealtimeHouseholdSync();
   const { flags } = useFeatureFlags();
+  const { settings: homeSettings } = useHomeTrackerSettings();
   const visibleNav = React.useMemo(() => visibleItems(NAV, flags as any), [flags]);
-  const visibleMobile = React.useMemo(
-    () => visibleItems(MOBILE_NAV, flags as any),
-    [flags]
-  );
+  const visibleMobile = React.useMemo(() => {
+    const base = visibleItems(MOBILE_NAV, flags as any);
+    if (!flags.homeTracker || !homeSettings.pinToMobileNav) return base;
+    const houseTab: NavItem & { primary?: boolean } = {
+      href: "/home-tracker",
+      label: "House",
+      icon: Hammer,
+      requiresFlag: "homeTracker",
+    };
+    // Insert right after Add (+) so the center + button stays balanced
+    const addIdx = base.findIndex((x) => x.primary);
+    if (addIdx >= 0) {
+      const copy = [...base];
+      copy.splice(addIdx + 1, 0, houseTab);
+      return copy.slice(0, 6);
+    }
+    return [...base, houseTab];
+  }, [flags, homeSettings.pinToMobileNav]);
 
   // Note: the boot splash has been removed entirely. It was causing the
   // "grey grid screen reappears every now and then" UX where one user
