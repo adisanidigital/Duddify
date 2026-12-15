@@ -93,19 +93,12 @@ export function ChatFab() {
           href="/chat"
           aria-label="Open AI chat"
           className={cn(
-            "group flex items-center gap-2 h-12 px-3.5 rounded-full",
-            "gradient-primary text-primary-foreground shadow-lg shadow-primary/30",
-            "hover:shadow-primary/40 hover:scale-105 active:scale-95 transition-all"
+            "group flex items-center gap-2 h-10 px-3.5 rounded-full border",
+            "bg-card text-foreground shadow-md hover:bg-accent transition-colors"
           )}
         >
-          <motion.span
-            animate={{ rotate: [0, 10, -10, 0] }}
-            transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}
-            className="grid place-items-center"
-          >
-            <Sparkles className="h-4 w-4" />
-          </motion.span>
-          <span className="text-sm font-medium hidden sm:inline">Ask AI</span>
+          <Sparkles className="h-4 w-4 text-primary" />
+          <span className="text-xs font-medium hidden sm:inline">Ask AI</span>
         </Link>
       </motion.div>
     </>

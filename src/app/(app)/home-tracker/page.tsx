@@ -3,7 +3,6 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
-import { motion } from "motion/react";
 import {
   Card,
   CardContent,
@@ -472,24 +471,18 @@ export default function HomeTrackerPage() {
         </div>
       </div>
 
-      {/* Hero Command Header */}
-      <div className="relative overflow-hidden rounded-2xl border glass p-4 md:p-6 surface print:hidden">
-        <div className="absolute inset-0 -z-10 pointer-events-none overflow-hidden">
-          <div className="absolute -top-24 -left-12 h-64 w-64 rounded-full bg-primary/20 blur-3xl" />
-          <div className="absolute -bottom-24 right-4 h-64 w-64 rounded-full bg-amber-500/15 blur-3xl" />
-          <div className="absolute top-6 right-1/3 h-40 w-40 rounded-full bg-indigo-500/15 blur-3xl" />
-        </div>
-
+      {/* Clean Executive Header */}
+      <Card className="p-5 md:p-6 print:hidden">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/15 text-primary px-2.5 py-0.5 text-xs font-medium">
-                <Home className="h-3.5 w-3.5" /> Live Home Tracker
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-secondary text-foreground px-2.5 py-0.5 text-xs font-medium">
+                <Home className="h-3.5 w-3.5 text-primary" /> Home Tracker
               </span>
               {activeCategories.map((c) => (
                 <span
                   key={c.id}
-                  className="inline-flex items-center gap-1 rounded-full border bg-background/70 px-2 py-0.5 text-[11px] text-muted-foreground"
+                  className="inline-flex items-center gap-1.5 rounded-md border bg-background px-2 py-0.5 text-xs text-muted-foreground"
                 >
                   <span
                     className="h-2 w-2 rounded-full"
@@ -498,22 +491,17 @@ export default function HomeTrackerPage() {
                   {c.name}
                 </span>
               ))}
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(true)}
-                className="text-[11px] text-primary hover:underline inline-flex items-center gap-1"
+              <Link
+                href="/categories?tab=subcategories"
+                className="text-xs text-primary hover:underline inline-flex items-center gap-1 font-medium"
               >
-                <SlidersHorizontal className="h-3 w-3" /> Configure
-              </button>
+                <Tag className="h-3 w-3" /> Edit sub-categories
+              </Link>
             </div>
 
             <PageHeader
               className="mb-0"
-              title={
-                <span>
-                  Our <span className="gradient-text-primary">Home &amp; Renovation</span>
-                </span>
-              }
+              title="Home Purchase & Renovation"
               description={
                 summary.firstDate && summary.latestDate
                   ? `${resolvedRange.label} · ${summary.items.length} entries (${formatShortDate(
@@ -524,7 +512,7 @@ export default function HomeTrackerPage() {
               }
             />
 
-            <div className="flex flex-wrap gap-2 pt-1">
+            <div className="flex flex-wrap gap-2 pt-0.5">
               <Button
                 size="sm"
                 onClick={() => {
@@ -534,20 +522,24 @@ export default function HomeTrackerPage() {
               >
                 <Plus className="h-4 w-4" /> Log Home entry
               </Button>
+              <Button asChild size="sm" variant="outline">
+                <Link href="/categories?tab=subcategories">
+                  <Tag className="h-4 w-4" /> Sub-categories
+                </Link>
+              </Button>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => setSettingsOpen(true)}
               >
-                <SlidersHorizontal className="h-4 w-4" /> Filters &amp; Rules
+                <SlidersHorizontal className="h-4 w-4" /> Settings
               </Button>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={downloadXlsx}
-                className="border-emerald-600/40 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10"
               >
-                <FileSpreadsheet className="h-4 w-4" /> Excel (.xlsx)
+                <FileSpreadsheet className="h-4 w-4 text-emerald-600 dark:text-emerald-400" /> Excel (.xlsx)
               </Button>
               <Button size="sm" variant="outline" onClick={exportCsv}>
                 <Download className="h-4 w-4" /> CSV
@@ -562,8 +554,8 @@ export default function HomeTrackerPage() {
             </div>
 
             {/* Primary View Mode Switcher: Visual Dashboard first, Live Category Sheets second */}
-            <div className="pt-2 flex flex-wrap items-center gap-2">
-              <div className="inline-flex rounded-xl border bg-background/80 p-1 shadow-sm">
+            <div className="pt-1 flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-lg border bg-muted/40 p-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -571,9 +563,9 @@ export default function HomeTrackerPage() {
                     updateSettings({ preferredView: "visual" });
                   }}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all",
+                    "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
                     trackerMode === "visual"
-                      ? "bg-primary text-primary-foreground shadow-sm"
+                      ? "bg-card text-foreground shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
@@ -586,38 +578,36 @@ export default function HomeTrackerPage() {
                     updateSettings({ preferredView: "excel" });
                   }}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all",
+                    "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
                     trackerMode === "excel"
-                      ? "bg-emerald-600 text-white shadow-sm"
+                      ? "bg-card text-foreground shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  <FileSpreadsheet className="h-3.5 w-3.5" /> Live Category Sheets
+                  <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> Live Category Sheets
                 </button>
               </div>
             </div>
           </div>
 
           {/* Right Hero Grand Total */}
-          <FadeIn delay={0.1} className="lg:text-right space-y-1.5">
-            <div className="text-[11px] uppercase tracking-[0.18em] text-muted-foreground font-medium">
+          <FadeIn delay={0.08} className="lg:text-right space-y-1">
+            <div className="text-xs font-medium text-muted-foreground">
               Total Home Project Outlay
             </div>
-            <div className="text-3xl sm:text-5xl font-bold tabular-nums tracking-tight">
+            <div className="text-3xl sm:text-4xl font-semibold tabular-nums tracking-tight text-foreground">
               <PrivateValue mask="••••••••">
-                <span className="gradient-text-primary">
-                  <AnimatedCurrency
-                    value={summary.totalProjectSpend}
-                    currency={currency}
-                    locale={locale}
-                  />
-                </span>
+                <AnimatedCurrency
+                  value={summary.totalProjectSpend}
+                  currency={currency}
+                  locale={locale}
+                />
               </PrivateValue>
             </div>
             <div className="flex flex-wrap lg:justify-end items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
               <span>
                 Couple net:{" "}
-                <strong className="text-foreground tabular-nums">
+                <strong className="text-foreground tabular-nums font-medium">
                   <PrivateValue mask="•••••">
                     {formatCurrency(summary.coupleNetOutOfPocket, currency, locale)}
                   </PrivateValue>
@@ -653,13 +643,13 @@ export default function HomeTrackerPage() {
                     {pct(summary.totalProjectSpend, settings.projectBudget)}% used
                   </span>
                 </div>
-                <div className="h-2 w-full rounded-full bg-secondary overflow-hidden">
+                <div className="h-1.5 w-full rounded-full bg-secondary overflow-hidden">
                   <div
                     className={cn(
                       "h-full rounded-full transition-all duration-500",
                       summary.totalProjectSpend > settings.projectBudget
                         ? "bg-destructive"
-                        : "gradient-primary"
+                        : "bg-primary"
                     )}
                     style={{
                       width: `${Math.min(
@@ -674,14 +664,14 @@ export default function HomeTrackerPage() {
               <button
                 type="button"
                 onClick={() => setSettingsOpen(true)}
-                className="text-[11px] text-muted-foreground hover:text-primary transition-colors"
+                className="text-xs text-muted-foreground hover:text-primary transition-colors"
               >
                 + Set overall house / renovation budget
               </button>
             )}
           </FadeIn>
         </div>
-      </div>
+      </Card>
 
       {/* Helpful banner if household hasn't named a category "Home" yet */}
       {noHomeCatConfigured && (
@@ -892,7 +882,10 @@ export default function HomeTrackerPage() {
       >
         <StaggerItem>
           <PillarCard
-            label="Down Payment"
+            label={
+              allBuckets.find((b) => b.id === "downpayment")?.shortLabel ??
+              "Initial Down Payment"
+            }
             value={summary.downpaymentTotal}
             sub="Tap to view items"
             color="#0ea5e9"
@@ -905,7 +898,7 @@ export default function HomeTrackerPage() {
         </StaggerItem>
         <StaggerItem>
           <PillarCard
-            label="Loan & EMI"
+            label={allBuckets.find((b) => b.id === "loan")?.shortLabel ?? "Loan & EMI"}
             value={summary.loanTotal}
             sub="Loan & downpayment"
             color="#6366f1"
@@ -918,7 +911,10 @@ export default function HomeTrackerPage() {
         </StaggerItem>
         <StaggerItem>
           <PillarCard
-            label="Registration"
+            label={
+              allBuckets.find((b) => b.id === "registration")?.shortLabel ??
+              "Registration"
+            }
             value={summary.registrationTotal}
             sub="Stamp duty & deed"
             color="#8b5cf6"
@@ -931,7 +927,9 @@ export default function HomeTrackerPage() {
         </StaggerItem>
         <StaggerItem>
           <PillarCard
-            label="Legal Fees"
+            label={
+              allBuckets.find((b) => b.id === "legal")?.shortLabel ?? "Legal Fees"
+            }
             value={summary.legalTotal}
             sub="Advocate & notary"
             color="#a855f7"
@@ -1869,36 +1867,36 @@ function PillarCard({
   onClick: () => void;
 }) {
   return (
-    <motion.button
+    <button
       type="button"
-      whileHover={{ y: -2 }}
-      whileTap={{ scale: 0.98 }}
       onClick={onClick}
       className={cn(
-        "w-full text-left rounded-xl border p-3.5 transition-all relative overflow-hidden h-full",
+        "w-full text-left rounded-xl border p-3.5 transition-colors h-full shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:shadow-none",
         active
-          ? "border-primary ring-2 ring-primary/30 bg-primary/5"
-          : "bg-card/75 hover:bg-accent/40 surface"
+          ? "border-primary ring-1 ring-primary/30 bg-primary/5"
+          : "bg-card hover:bg-accent/40"
       )}
     >
-      <div
-        className="h-7 w-7 rounded-lg grid place-items-center mb-2"
-        style={{ background: `${color}20`, color }}
-      >
-        {icon}
+      <div className="flex items-center gap-2 mb-2">
+        <div
+          className="h-6 w-6 rounded-md grid place-items-center shrink-0"
+          style={{ background: `${color}15`, color }}
+        >
+          {icon}
+        </div>
+        <div className="text-xs text-muted-foreground font-medium truncate">
+          {label}
+        </div>
       </div>
-      <div className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium truncate">
-        {label}
-      </div>
-      <div className="text-lg md:text-xl font-bold tabular-nums mt-0.5 truncate">
+      <div className="text-lg md:text-xl font-semibold tabular-nums tracking-tight truncate text-foreground">
         <PrivateValue mask="•••••">
           <AnimatedCurrency value={value} currency={currency} locale={locale} />
         </PrivateValue>
       </div>
-      <div className="text-[10.5px] text-muted-foreground truncate mt-0.5">
+      <div className="text-[11px] text-muted-foreground truncate mt-1">
         {sub}
       </div>
-    </motion.button>
+    </button>
   );
 }
 

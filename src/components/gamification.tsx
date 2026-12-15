@@ -12,32 +12,18 @@ import type { Transaction } from "@/lib/types";
 export function StreakChip({ txs }: { txs: Transaction[] }) {
   const streak = React.useMemo(() => loggingStreak(txs), [txs]);
   if (streak < 1) return null;
-  // Bigger streaks → more glow. Cap at 30 for visual scaling.
-  const intensity = Math.min(streak, 30) / 30;
   return (
-    <motion.div
-      initial={{ opacity: 0, scale: 0.85 }}
-      animate={{ opacity: 1, scale: 1 }}
-      transition={{ type: "spring", stiffness: 320, damping: 20 }}
+    <div
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full pl-1 pr-2.5 py-0.5 text-xs font-medium",
-        "bg-orange-500/10 text-orange-500 border border-orange-500/20"
+        "inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium",
+        "bg-secondary text-muted-foreground border"
       )}
-      style={{
-        boxShadow: `0 0 ${4 + intensity * 12}px hsl(24 100% 50% / ${0.15 + intensity * 0.25})`,
-      }}
       aria-label={`${streak} day logging streak`}
-      title={`${streak}-day logging streak — keep it going!`}
+      title={`${streak}-day logging streak`}
     >
-      <motion.span
-        animate={{ rotate: [-3, 3, -3], scale: [1, 1.08, 1] }}
-        transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
-        className="grid place-items-center"
-      >
-        <Flame className="h-3.5 w-3.5 fill-orange-500/30" />
-      </motion.span>
+      <Flame className="h-3.5 w-3.5 text-amber-500" />
       <span className="tabular-nums">{streak}-day streak</span>
-    </motion.div>
+    </div>
   );
 }
 

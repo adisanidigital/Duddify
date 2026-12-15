@@ -31,7 +31,10 @@ export function HomeOverviewWidget() {
   const currency = hh?.currency ?? "INR";
   const locale = hh?.locale ?? "en-IN";
 
-  const allBuckets = React.useMemo(() => getAllHomeBuckets(settings), [settings]);
+  const allBuckets = React.useMemo(
+    () => getAllHomeBuckets(settings, allTxs),
+    [settings, allTxs]
+  );
   const resolvedRange = React.useMemo(
     () => resolveHomeDateRange(settings),
     [settings]
@@ -53,26 +56,25 @@ export function HomeOverviewWidget() {
     .slice(0, 4);
 
   return (
-    <Card className="relative overflow-hidden border-primary/25 surface">
-      <div className="absolute -top-20 -right-16 h-48 w-48 rounded-full bg-primary/10 blur-3xl pointer-events-none" />
+    <Card>
       <CardContent className="p-4 md:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
-            <div className="h-10 w-10 rounded-xl gradient-primary text-primary-foreground grid place-items-center shadow-md shadow-primary/25 shrink-0">
-              <Home className="h-5 w-5" />
+            <div className="h-9 w-9 rounded-lg bg-primary/10 text-primary grid place-items-center shrink-0">
+              <Home className="h-4 w-4" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="font-semibold text-base leading-tight">
+                <h3 className="font-semibold text-sm md:text-base leading-tight">
                   Home &amp; Renovation Tracker
                 </h3>
-                <span className="text-[10px] uppercase tracking-wider rounded-full bg-primary/10 text-primary px-2 py-0.5 font-medium">
+                <span className="text-[11px] rounded-md bg-secondary text-muted-foreground px-2 py-0.5 font-medium">
                   {resolvedRange.label}
                 </span>
               </div>
               <p className="text-xs text-muted-foreground mt-0.5">
                 {summary.items.length > 0
-                  ? `${summary.items.length} entries auto-categorised from your Home expenses & notes`
+                  ? `${summary.items.length} entries tracked across your Home purchase & renovation`
                   : "Track down payment, loan/EMIs, legal, plumbing, carpentry & parents' contributions"}
               </p>
             </div>

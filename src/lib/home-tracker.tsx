@@ -19,6 +19,16 @@ export interface HomeBucketDef {
   wordTokens: string[];
   stems: string[];
   isCustom?: boolean;
+  legacyAliases?: string[];
+}
+
+export interface HomeBucketOverride {
+  label?: string;
+  shortLabel?: string;
+  color?: string;
+  icon?: string;
+  description?: string;
+  hidden?: boolean;
 }
 
 export interface CustomHomeBucket {
@@ -69,6 +79,7 @@ export interface HomeTrackerSettings {
   parentContributionMode: ParentContributionMode;
   projectBudget: number | null;
   bucketBudgets: Record<string, number>;
+  bucketOverrides: Record<string, HomeBucketOverride>;
   customBuckets: CustomHomeBucket[];
   customRules: CustomKeywordRule[];
   txOverrides: Record<string, string>;
@@ -95,6 +106,7 @@ export const DEFAULT_HOME_SETTINGS: HomeTrackerSettings = {
   parentContributionMode: "paid_by_parents",
   projectBudget: null,
   bucketBudgets: {},
+  bucketOverrides: {},
   customBuckets: [],
   customRules: [],
   txOverrides: {},
@@ -1071,8 +1083,30 @@ const CUSTOM_PALETTE = [
 
 export function getAllHomeBuckets(
   settings: HomeTrackerSettings,
-  allTxs?: Transaction[]
+  allTxs?: Transaction[],
+  options?: { includeHidden?: boolean }
 ): HomeBucketDef[] {
+  const overrides = settings.bucketOverrides ?? {};
+
+  const applyOverride = (b: HomeBucketDef): HomeBucketDef => {
+    const ov = overrides[b.id];
+    if (!ov) return b;
+    const aliases = new Set<string>(b.legacyAliases ?? []);
+    aliases.add(b.label.toLowerCase());
+    aliases.add(b.shortLabel.toLowerCase());
+    const nextLabel = ov.label?.trim() || b.label;
+    const nextShort = ov.shortLabel?.trim() || ov.label?.trim() || b.shortLabel;
+    return {
+      ...b,
+      label: nextLabel,
+      shortLabel: nextShort,
+      color: ov.color || b.color,
+      icon: ov.icon || b.icon,
+      description: ov.description?.trim() || b.description,
+      legacyAliases: [...aliases],
+    };
+  };
+
   const customDefs: HomeBucketDef[] = settings.customBuckets.map((cb) => ({
     id: cb.id,
     label: cb.label,
@@ -1091,8 +1125,11 @@ export function getAllHomeBuckets(
     isCustom: true,
   }));
 
-  const withoutOther = BUILTIN_HOME_BUCKETS.filter((b) => b.id !== "other");
-  const other = BUILTIN_HOME_BUCKETS.find((b) => b.id === "other")!;
+  const withoutOther = BUILTIN_HOME_BUCKETS.filter((b) => b.id !== "other").map(
+    applyOverride
+  );
+  const overriddenCustom = customDefs.map(applyOverride);
+  const other = applyOverride(BUILTIN_HOME_BUCKETS.find((b) => b.id === "other")!);
 
   // Also auto-discover any `[Custom Subcategory]` bracket tags saved in Supabase notes
   // so custom sub-categories created on one partner's phone automatically appear on both phones!
@@ -1101,13 +1138,14 @@ export function getAllHomeBuckets(
       "home",
       ...Object.keys(LEGACY_BUCKET_TAG_ALIASES),
     ]);
-    for (const b of [...withoutOther, ...customDefs, other]) {
+    for (const b of [...withoutOther, ...overriddenCustom, other]) {
       knownNames.add(b.id.toLowerCase());
       knownNames.add(b.label.toLowerCase());
       knownNames.add(b.shortLabel.toLowerCase());
+      for (const al of b.legacyAliases ?? []) knownNames.add(al.toLowerCase());
     }
 
-    let colorIdx = customDefs.length;
+    let colorIdx = overriddenCustom.length;
     for (const tx of allTxs) {
       if (!tx.note || tx.type === "income") continue;
       const matches = tx.note.match(/\[([^\]]+)\]/g);
@@ -1123,24 +1161,30 @@ export function getAllHomeBuckets(
             .replace(/[^a-z0-9]+/g, "-")
             .replace(/^-+|-+$/g, "")
             .slice(0, 24);
-        customDefs.push({
-          id: slug,
-          label: inner,
-          shortLabel: inner,
-          phase: "renovation",
-          color: CUSTOM_PALETTE[colorIdx++ % CUSTOM_PALETTE.length],
-          icon: "sparkles",
-          description: `Custom Home sub-category`,
-          strongPhrases: inner.includes(" ") ? [lower] : [],
-          wordTokens: !inner.includes(" ") && lower.length <= 4 ? [lower] : [],
-          stems: !inner.includes(" ") && lower.length > 4 ? [lower] : [],
-          isCustom: true,
-        });
+        overriddenCustom.push(
+          applyOverride({
+            id: slug,
+            label: inner,
+            shortLabel: inner,
+            phase: "renovation",
+            color: CUSTOM_PALETTE[colorIdx++ % CUSTOM_PALETTE.length],
+            icon: "sparkles",
+            description: `Custom Home sub-category`,
+            strongPhrases: inner.includes(" ") ? [lower] : [],
+            wordTokens: !inner.includes(" ") && lower.length <= 4 ? [lower] : [],
+            stems: !inner.includes(" ") && lower.length > 4 ? [lower] : [],
+            isCustom: true,
+          })
+        );
       }
     }
   }
 
-  return [...withoutOther, ...customDefs, other];
+  const combined = [...withoutOther, ...overriddenCustom, other];
+  if (options?.includeHidden) return combined;
+  return combined.filter(
+    (b) => b.id === "other" || b.id === "parents" || !overrides[b.id]?.hidden
+  );
 }
 
 /* ---------- Classification Engine ---------- */
@@ -1233,7 +1277,8 @@ export function parseNoteBracketTag(
         b.id.toLowerCase() === clean ||
         b.id === aliasId ||
         b.label.toLowerCase() === clean ||
-        b.shortLabel.toLowerCase() === clean
+        b.shortLabel.toLowerCase() === clean ||
+        Boolean(b.legacyAliases?.some((al) => al.toLowerCase() === clean))
     );
     if (found) return found;
   }
@@ -1251,6 +1296,7 @@ export function stripNoteBracketTag(
     knownTags.add(b.id.toLowerCase());
     knownTags.add(b.label.toLowerCase());
     knownTags.add(b.shortLabel.toLowerCase());
+    for (const al of b.legacyAliases ?? []) knownTags.add(al.toLowerCase());
   }
   return currentNote
     .replace(/\s*·?\s*\[([^\]]+)\]\s*/g, (full, inner) =>
@@ -2006,11 +2052,12 @@ function loadSettings(householdId: string | null | undefined): HomeTrackerSettin
         ...(parsed.includeTypes ?? {}),
       },
       bucketBudgets: parsed.bucketBudgets ?? {},
+      bucketOverrides: parsed.bucketOverrides ?? {},
       customBuckets: Array.isArray(parsed.customBuckets) ? parsed.customBuckets : [],
       customRules: Array.isArray(parsed.customRules) ? parsed.customRules : [],
       txOverrides: parsed.txOverrides ?? {},
       plannedItems: parsed.plannedItems ?? {},
-      preferredView: parsed.preferredView ?? "excel",
+      preferredView: parsed.preferredView ?? "visual",
       includedCategoryIds: Array.isArray(parsed.includedCategoryIds)
         ? parsed.includedCategoryIds
         : [],

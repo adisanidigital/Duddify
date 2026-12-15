@@ -4,7 +4,6 @@ import * as React from "react";
 import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { PageHeader } from "@/components/page-header";
 import { KpiCard } from "@/components/kpi-card";
 import { TransactionRow } from "@/components/transaction-row";
 import { CategoryPie } from "@/components/charts";
@@ -50,7 +49,6 @@ import {
   Sparkles,
   PieChart,
   Wallet,
-  Receipt,
   TrendingUp,
   Camera,
   BellRing,
@@ -229,78 +227,34 @@ export default function OverviewPage() {
 
   return (
     <PageMotion className="container max-w-6xl py-4 md:py-8 space-y-5">
-      {/* Hero: greeting + giant animated net number with floating orbs */}
-      <div className="relative -mx-4 md:-mx-6 px-4 md:px-6 pt-2 pb-2 mb-1 overflow-hidden rounded-2xl">
-        <div className="absolute inset-0 -z-10">
-          <motion.div
-            initial={{ opacity: 0, scale: 0.7, x: -40 }}
-            animate={{ opacity: 1, scale: 1, x: 0 }}
-            transition={{ duration: 1.4, ease: "easeOut" }}
-            className="absolute -top-24 left-[10%] h-72 w-72 rounded-full bg-primary/25 blur-3xl"
-          />
-          <motion.div
-            initial={{ opacity: 0, scale: 0.7, x: 40 }}
-            animate={{ opacity: 1, scale: 1, x: 0 }}
-            transition={{ duration: 1.4, ease: "easeOut", delay: 0.1 }}
-            className="absolute -top-12 right-[5%] h-64 w-64 rounded-full bg-emerald-400/20 blur-3xl"
-          />
-          <motion.div
-            animate={{ opacity: [0.4, 0.7, 0.4] }}
-            transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
-            className="absolute top-10 right-1/3 h-40 w-40 rounded-full bg-cyan-400/15 blur-3xl"
-          />
-          <div
-            className="absolute inset-0 opacity-[0.04]"
-            style={{
-              backgroundImage:
-                "linear-gradient(to right, currentColor 1px, transparent 1px), linear-gradient(to bottom, currentColor 1px, transparent 1px)",
-              backgroundSize: "32px 32px",
-              maskImage: "radial-gradient(ellipse at center, black 20%, transparent 70%)",
-              WebkitMaskImage: "radial-gradient(ellipse at center, black 20%, transparent 70%)",
-            }}
-          />
-        </div>
-
-        <div className="grid md:grid-cols-2 gap-4 items-end">
-          <div>
-            <PageHeader
-              className="mb-2"
-              title={
-                <>
-                  {greeting()},
-                  <br className="md:hidden" />
-                  <span className="gradient-text-primary">
-                    {nickname ? ` ${nickname}.` : " welcome back."}
-                  </span>
-                </>
-              }
-              description={`Your ${monthLabel} so far`}
-              actions={
-                <Button asChild className="hidden md:inline-flex" size="lg">
-                  <Link href="/add">
-                    <Plus /> Add transaction
-                  </Link>
-                </Button>
-              }
-            />
+      {/* Clean Executive Header */}
+      <Card className="p-5 md:p-6">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-xs font-medium text-muted-foreground">
+              {monthLabel} Overview
+            </div>
+            <h1 className="text-xl md:text-2xl font-semibold tracking-tight text-foreground">
+              {greeting()}
+              {nickname ? `, ${nickname}` : ""}
+            </h1>
+            <div className="pt-1 flex flex-wrap items-center gap-2">
+              <StreakChip txs={txs} />
+              <Button asChild size="sm" className="hidden md:inline-flex">
+                <Link href="/add">
+                  <Plus className="h-4 w-4" /> Add transaction
+                </Link>
+              </Button>
+            </div>
           </div>
-          <FadeIn delay={0.2} className="md:text-right">
-            <div className="text-[11px] uppercase tracking-[0.18em] text-muted-foreground font-medium mb-0.5">
+
+          <FadeIn delay={0.08} className="md:text-right">
+            <div className="text-xs font-medium text-muted-foreground mb-0.5">
               Net saved this month
             </div>
-            <div className="text-4xl md:text-6xl font-bold tabular-nums tracking-tight">
-              {/* gradient-text-primary must be on the SAME element that
-                  directly contains the text — putting it on an outer
-                  wrapper means every child span inherits color:transparent
-                  and the number renders as invisible.  We push the gradient
-                  class INSIDE PrivateValue so the gradient span is the
-                  direct parent of the AnimatedCurrency text node. */}
+            <div className="text-3xl md:text-4xl font-semibold tabular-nums tracking-tight">
               <PrivateValue mask="••••••••">
-                <span
-                  className={
-                    net >= 0 ? "gradient-text-primary" : "text-destructive"
-                  }
-                >
+                <span className={net >= 0 ? "text-foreground" : "text-destructive"}>
                   <AnimatedCurrency
                     value={Math.max(0, net)}
                     currency={currency}
@@ -316,12 +270,9 @@ export default function OverviewPage() {
               </PrivateValue>{" "}
               earned
             </div>
-            <div className="mt-2 flex md:justify-end">
-              <StreakChip txs={txs} />
-            </div>
           </FadeIn>
         </div>
-      </div>
+      </Card>
 
       {/* KPIs */}
       <StaggerChildren className="grid grid-cols-2 md:grid-cols-4 gap-3" delay={0.06}>

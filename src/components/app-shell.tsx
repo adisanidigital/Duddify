@@ -29,9 +29,6 @@ import { Button } from "@/components/ui/button";
 import {
   Sheet,
   SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetDescription,
   SheetTrigger,
   SheetClose,
 } from "@/components/ui/sheet";
@@ -159,30 +156,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <ChatFab />
     <div className="min-h-screen flex">
       {/* Desktop sidebar */}
-      <aside className="hidden md:flex md:w-64 lg:w-72 flex-col border-r glass">
-        <div className="px-5 py-5 flex items-center gap-2.5">
-          <motion.div
-            initial={{ scale: 0.9, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ type: "spring", stiffness: 260, damping: 22 }}
-            className="h-9 w-9 rounded-xl gradient-primary text-primary-foreground grid place-items-center shadow-lg shadow-primary/30"
-          >
-            <Wallet className="h-5 w-5" />
-          </motion.div>
-          <div>
-            <div className="font-semibold leading-tight tracking-tight">Duddify</div>
+      <aside className="hidden md:flex md:w-60 lg:w-64 flex-col border-r bg-card">
+        <div className="px-5 py-4 border-b flex items-center gap-2.5">
+          <div className="h-8 w-8 rounded-lg bg-primary text-primary-foreground grid place-items-center shrink-0">
+            <Wallet className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-sm font-semibold leading-tight tracking-tight">Duddify</div>
             <div className="text-xs text-muted-foreground truncate">{household?.name}</div>
           </div>
         </div>
-        <nav className="px-3 py-2 space-y-1">
-          <div className="px-2 py-1.5 text-[11px] uppercase tracking-wider text-muted-foreground">
-            Dashboards
+        <nav className="px-3 py-3 space-y-0.5 flex-1 overflow-y-auto">
+          <div className="px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground">
+            Workspace
           </div>
           {visibleNav.map((item) => (
             <NavLink key={item.href} {...item} active={pathname === item.href} />
           ))}
-          <div className="px-2 pt-4 pb-1.5 text-[11px] uppercase tracking-wider text-muted-foreground">
-            Manage
+          <div className="px-2.5 pt-4 pb-1.5 text-[11px] font-medium text-muted-foreground">
+            Management
           </div>
           {SECONDARY.map((item) => (
             <NavLink
@@ -192,15 +184,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             />
           ))}
         </nav>
-        <div className="mt-auto p-3 space-y-2">
-          <Button asChild size="lg" className="w-full">
+        <div className="mt-auto p-3 border-t space-y-2">
+          <Button asChild className="w-full">
             <Link href="/add">
               <Plus /> Add transaction
             </Link>
           </Button>
           <button
             type="button"
-            className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs text-muted-foreground hover:bg-accent transition-colors"
+            className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-xs text-muted-foreground hover:bg-accent transition-colors"
             onClick={() => {
               window.dispatchEvent(
                 new KeyboardEvent("keydown", { key: "k", metaKey: true })
@@ -209,7 +201,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             aria-label="Open command palette"
           >
             <span className="flex items-center gap-1.5">
-              <MenuIcon className="h-3.5 w-3.5" /> Search & jump
+              <MenuIcon className="h-3.5 w-3.5" /> Quick jump
             </span>
             <kbd className="hidden lg:inline-flex h-5 select-none items-center rounded border bg-muted px-1.5 text-[10px] font-mono">
               ⌘K
@@ -221,7 +213,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <div className="flex-1 flex flex-col min-w-0">
         {/* Mobile top bar */}
-        <header className="md:hidden sticky top-0 z-30 glass-strong border-b safe-top">
+        <header className="md:hidden sticky top-0 z-30 bg-card/95 backdrop-blur border-b safe-top">
           <div className="flex items-center justify-between px-3 h-14">
             <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
               <SheetTrigger asChild>
@@ -235,14 +227,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Sheet>
 
             <div className="flex items-center gap-2">
-              <motion.div
-                initial={{ rotate: -10, scale: 0.85, opacity: 0 }}
-                animate={{ rotate: 0, scale: 1, opacity: 1 }}
-                transition={{ type: "spring", stiffness: 280, damping: 22 }}
-                className="h-7 w-7 rounded-lg gradient-primary text-primary-foreground grid place-items-center shadow-md shadow-primary/30"
-              >
-                <Wallet className="h-4 w-4" />
-              </motion.div>
+              <div className="h-7 w-7 rounded-lg bg-primary text-primary-foreground grid place-items-center">
+                <Wallet className="h-3.5 w-3.5" />
+              </div>
               <div className="font-semibold text-sm truncate max-w-[160px] tracking-tight">
                 {household?.name}
               </div>
@@ -297,15 +284,10 @@ function MobileBottomNav({
           const active = pathname === item.href;
           if (item.primary) {
             return (
-              <Link key={item.href} href={item.href} className="flex justify-center -mt-6 relative">
-                <motion.span
-                  whileTap={{ scale: 0.92 }}
-                  whileHover={{ scale: 1.06 }}
-                  transition={{ type: "spring", stiffness: 350, damping: 18 }}
-                  className="h-14 w-14 rounded-full gradient-primary text-primary-foreground grid place-items-center animate-pulse-glow"
-                >
-                  <Plus className="h-7 w-7" strokeWidth={2.5} />
-                </motion.span>
+              <Link key={item.href} href={item.href} className="flex justify-center -mt-5 relative">
+                <span className="h-12 w-12 rounded-full bg-primary text-primary-foreground grid place-items-center shadow-md active:scale-95 transition-transform">
+                  <Plus className="h-6 w-6" strokeWidth={2.25} />
+                </span>
               </Link>
             );
           }
@@ -422,14 +404,14 @@ function NavLink({
     <Link
       href={href}
       className={cn(
-        "flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors",
+        "flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm transition-colors",
         active
-          ? "bg-primary/10 text-primary font-medium"
-          : "text-muted-foreground hover:bg-accent hover:text-foreground"
+          ? "bg-secondary text-foreground font-medium"
+          : "text-muted-foreground hover:bg-accent/70 hover:text-foreground"
       )}
     >
-      <Icon className="h-[18px] w-[18px]" />
-      {label}
+      <Icon className={cn("h-4 w-4 shrink-0", active && "text-primary")} />
+      <span className="truncate">{label}</span>
     </Link>
   );
 }

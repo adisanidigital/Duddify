@@ -6,10 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { PageHeader } from "@/components/page-header";
 import { CategoryIcon, ICON_NAMES } from "@/components/category-icon";
+import { HomeSubcategoriesManager } from "@/components/home-subcategories-manager";
 import { useCategories } from "@/lib/hooks/use-data";
 import { useHousehold } from "@/lib/hooks/use-household";
 import { createClient } from "@/lib/supabase/client";
@@ -30,44 +30,61 @@ const COLORS = [
 export default function CategoriesPage() {
   const { data: hh } = useHousehold();
   const { data: categories = [] } = useCategories();
-  const [type, setType] = React.useState<TxType>("expense");
+  const [tab, setTab] = React.useState<TxType | "subcategories">("expense");
 
-  const filtered = categories.filter((c) => c.type === type);
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const q = new URLSearchParams(window.location.search).get("tab");
+    if (q === "subcategories") setTab("subcategories");
+  }, []);
+
+  const activeType: TxType = tab === "subcategories" ? "expense" : tab;
+  const filtered = categories.filter((c) => c.type === activeType);
 
   return (
-    <PageMotion className="container max-w-4xl py-4 md:py-8 space-y-4">
+    <PageMotion className="container max-w-4xl py-4 md:py-8 space-y-6">
       <PageHeader
-        title="Categories"
-        description="Customise categories, colors, icons and budgets"
-        actions={<CategoryDialog type={type} />}
+        title="Categories & Sub-categories"
+        description="Manage main categories alongside editable Home sub-categories, icons, colors, and budgets"
+        actions={tab !== "subcategories" ? <CategoryDialog type={activeType} /> : undefined}
       />
 
-      <Tabs value={type} onValueChange={(v) => setType(v as TxType)}>
-        <TabsList>
+      <Tabs value={tab} onValueChange={(v) => setTab(v as TxType | "subcategories")}>
+        <TabsList className="flex flex-wrap h-auto gap-1">
           <TabsTrigger value="expense">Expense</TabsTrigger>
           <TabsTrigger value="income">Income</TabsTrigger>
           <TabsTrigger value="investment">Investment</TabsTrigger>
           <TabsTrigger value="transfer">Transfer</TabsTrigger>
+          <TabsTrigger value="subcategories">Sub-categories</TabsTrigger>
         </TabsList>
-        <TabsContent value={type}>
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">{filtered.length} categories</CardTitle>
-              <CardDescription>Tap to edit</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {filtered.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No categories yet.</p>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                  {filtered.map((c) => (
-                    <CategoryRow key={c.id} c={c} currency={hh?.currency} locale={hh?.locale} />
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
+
+        {tab === "subcategories" ? (
+          <TabsContent value="subcategories" className="mt-4">
+            <HomeSubcategoriesManager />
+          </TabsContent>
+        ) : (
+          <TabsContent value={tab} className="mt-4 space-y-6">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">{filtered.length} categories</CardTitle>
+                <CardDescription>Click the edit icon on any category to rename or adjust its budget</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {filtered.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No categories yet.</p>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {filtered.map((c) => (
+                      <CategoryRow key={c.id} c={c} currency={hh?.currency} locale={hh?.locale} />
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {tab === "expense" && <HomeSubcategoriesManager />}
+          </TabsContent>
+        )}
       </Tabs>
     </PageMotion>
   );

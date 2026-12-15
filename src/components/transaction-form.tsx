@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "motion/react";
@@ -728,29 +729,33 @@ export function TransactionForm({
 
       {/* Home Sub-category Picker (shown automatically whenever Home expense category is selected!) */}
       {isHomeExpenseCategory && (
-        <div className="rounded-xl border border-primary/25 bg-primary/[0.03] p-3.5 space-y-2.5">
+        <div className="rounded-xl border bg-muted/30 p-3.5 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <Label className="text-xs uppercase tracking-wider text-foreground font-semibold flex items-center gap-1.5">
+            <Label className="text-xs font-medium text-foreground flex items-center gap-1.5">
               <Home className="h-3.5 w-3.5 text-primary" />
-              Home Sub-category (Auto-syncs to Tracker &amp; Excel Tab)
+              Home Sub-category
             </Label>
-            {homeSubcatId ? (
-              <button
-                type="button"
-                onClick={() => setHomeSubcatId("")}
-                className="text-[11px] text-muted-foreground hover:text-foreground"
+            <div className="flex items-center gap-3">
+              {homeSubcatId ? (
+                <button
+                  type="button"
+                  onClick={() => setHomeSubcatId("")}
+                  className="text-[11px] text-muted-foreground hover:text-foreground"
+                >
+                  Clear
+                </button>
+              ) : autoDetectedHomeBucket ? (
+                <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                  Auto-matched: {autoDetectedHomeBucket.shortLabel}
+                </span>
+              ) : null}
+              <Link
+                href="/categories?tab=subcategories"
+                className="text-[11px] text-primary hover:underline font-medium"
               >
-                Clear selection
-              </button>
-            ) : autoDetectedHomeBucket ? (
-              <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                Auto-matched from note: {autoDetectedHomeBucket.shortLabel}
-              </span>
-            ) : (
-              <span className="text-[11px] text-muted-foreground">
-                Tap a sub-category or create new
-              </span>
-            )}
+                Edit / Rename
+              </Link>
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-1.5">
