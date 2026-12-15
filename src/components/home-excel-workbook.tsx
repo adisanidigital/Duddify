@@ -22,6 +22,7 @@ import {
   type ClassifiedHomeTx,
   type HomeAnalyticsSummary,
 } from "@/lib/home-tracker";
+import type { DrilldownTarget } from "@/components/home-bucket-detail-dialog";
 import type { Profile, Transaction } from "@/lib/types";
 import { cn, formatCompact, formatCurrency } from "@/lib/utils";
 import {
@@ -56,7 +57,7 @@ export function HomeExcelWorkbook({
   members,
   currency = "INR",
   locale = "en-IN",
-  onInspectBucket,
+  onDrill,
   onSelectTransaction,
   onReassignItem,
   onDownloadXlsx,
@@ -65,7 +66,7 @@ export function HomeExcelWorkbook({
   members: Profile[];
   currency?: string;
   locale?: string;
-  onInspectBucket: (bucketId: string) => void;
+  onDrill: (target: DrilldownTarget) => void;
   onSelectTransaction: (tx: Transaction) => void;
   onReassignItem: (item: ClassifiedHomeTx) => void;
   onDownloadXlsx: () => void;
@@ -86,7 +87,10 @@ export function HomeExcelWorkbook({
   );
 
   const activeBuckets = React.useMemo(
-    () => summary.bucketSummaries.filter((b) => b.count > 0 || b.budget),
+    () =>
+      summary.bucketSummaries.filter(
+        (b) => b.bucket.id !== "parents" && (b.count > 0 || b.budget)
+      ),
     [summary.bucketSummaries]
   );
 
@@ -251,14 +255,17 @@ export function HomeExcelWorkbook({
                         )
                       : 0
                   }
-                  note="Paid by couple (excluding parents' contributions)"
+                  note={`${summary.memberBreakdown
+                    .filter((m) => m.total > 0)
+                    .map((m) => m.name)
+                    .join(" & ") || "Couple"} · tap to see exact transactions`}
                   currency={currency}
                   locale={locale}
                   accent="primary"
-                  onClick={() => setTab("split")}
+                  onClick={() => onDrill({ kind: "couple" })}
                 />
                 <ExecRow
-                  title="Parents' Contributions"
+                  title="Parents' Contributions (Salary / Income)"
                   amount={summary.parentsContributionTotal}
                   pctVal={
                     summary.totalProjectSpend
@@ -269,15 +276,19 @@ export function HomeExcelWorkbook({
                   }
                   note={
                     summary.familyContributors.length > 0
-                      ? summary.familyContributors
+                      ? `${summary.familyContributors
                           .map((c) => `${c.label} (${c.count})`)
-                          .join(" · ")
-                      : "Only explicit Appayya / Maava / Ajji / parent notes"
+                          .join(" · ")} · Used in expenses: ${formatCurrency(
+                          summary.parentsUsedInExpensesTotal,
+                          currency,
+                          locale
+                        )}`
+                      : "Tap to see contributed vs used"
                   }
                   currency={currency}
                   locale={locale}
                   accent="emerald"
-                  onClick={() => onInspectBucket("parents")}
+                  onClick={() => onDrill({ kind: "parents" })}
                 />
                 <ExecRow
                   title="Down Payment & Purchase"
@@ -289,10 +300,10 @@ export function HomeExcelWorkbook({
                         )
                       : 0
                   }
-                  note="Tap to inspect entries"
+                  note="House down payment & purchase · tap to inspect"
                   currency={currency}
                   locale={locale}
-                  onClick={() => onInspectBucket("downpayment")}
+                  onClick={() => onDrill({ kind: "bucket", bucketId: "downpayment" })}
                 />
                 <ExecRow
                   title="Loan & EMI Paid"
@@ -302,10 +313,10 @@ export function HomeExcelWorkbook({
                       ? Math.round((summary.loanTotal / summary.totalProjectSpend) * 100)
                       : 0
                   }
-                  note="Tap to inspect entries"
+                  note="Includes loan downpayment & EMIs · tap to inspect"
                   currency={currency}
                   locale={locale}
-                  onClick={() => onInspectBucket("loan")}
+                  onClick={() => onDrill({ kind: "bucket", bucketId: "loan" })}
                 />
                 <ExecRow
                   title="Registration & Stamp Duty"
@@ -317,10 +328,10 @@ export function HomeExcelWorkbook({
                         )
                       : 0
                   }
-                  note="Separated category · tap to inspect entries"
+                  note="Separated category · tap to inspect"
                   currency={currency}
                   locale={locale}
-                  onClick={() => onInspectBucket("registration")}
+                  onClick={() => onDrill({ kind: "bucket", bucketId: "registration" })}
                 />
                 <ExecRow
                   title="Legal & Advocate Fees"
@@ -330,10 +341,10 @@ export function HomeExcelWorkbook({
                       ? Math.round((summary.legalTotal / summary.totalProjectSpend) * 100)
                       : 0
                   }
-                  note="Separated category · tap to inspect entries"
+                  note="Separated category · tap to inspect"
                   currency={currency}
                   locale={locale}
-                  onClick={() => onInspectBucket("legal")}
+                  onClick={() => onDrill({ kind: "bucket", bucketId: "legal" })}
                 />
                 <ExecRow
                   title="Renovation, Interiors & Setup"
@@ -345,10 +356,10 @@ export function HomeExcelWorkbook({
                         )
                       : 0
                   }
-                  note="Water, plumbing, carpentry, electrical, civil, paint, appliances"
+                  note="Tiles, plumbing, carpentry, water, electrical, paint · tap to inspect"
                   currency={currency}
                   locale={locale}
-                  onClick={() => setTab("pivot")}
+                  onClick={() => onDrill({ kind: "renovation" })}
                 />
               </tbody>
             </table>
@@ -422,7 +433,7 @@ export function HomeExcelWorkbook({
                       style={{ cursor: "pointer" }}
                       onClick={(payload: any) => {
                         const id = payload?.id ?? payload?.payload?.id;
-                        if (id) onInspectBucket(id);
+                        if (id) onDrill({ kind: "bucket", bucketId: id });
                       }}
                     >
                       {barData.map((d) => (
@@ -501,7 +512,9 @@ export function HomeExcelWorkbook({
               </tr>
             </thead>
             <tbody className="divide-y">
-              {summary.bucketSummaries.map((bs, idx) => {
+              {summary.bucketSummaries
+                .filter((bs) => bs.bucket.id !== "parents")
+                .map((bs, idx) => {
                 const isEditing = editingBudgetId === bs.bucket.id;
                 const variance = bs.budget ? bs.budget - bs.total : null;
                 const avg = bs.count ? bs.total / bs.count : 0;
@@ -522,7 +535,7 @@ export function HomeExcelWorkbook({
                     <td className="px-3 py-2 border-r">
                       <button
                         type="button"
-                        onClick={() => onInspectBucket(bs.bucket.id)}
+                        onClick={() => onDrill({ kind: "bucket", bucketId: bs.bucket.id })}
                         className="w-full text-left flex items-center gap-2 font-medium hover:text-primary transition-colors group"
                       >
                         <CategoryIcon
@@ -535,13 +548,13 @@ export function HomeExcelWorkbook({
                       </button>
                     </td>
                     <td
-                      onClick={() => onInspectBucket(bs.bucket.id)}
+                      onClick={() => onDrill({ kind: "bucket", bucketId: bs.bucket.id })}
                       className="px-2.5 py-2 text-right tabular-nums border-r cursor-pointer"
                     >
                       {bs.count}
                     </td>
                     <td
-                      onClick={() => onInspectBucket(bs.bucket.id)}
+                      onClick={() => onDrill({ kind: "bucket", bucketId: bs.bucket.id })}
                       className="px-3 py-2 text-right font-semibold tabular-nums border-r cursor-pointer whitespace-nowrap"
                     >
                       <PrivateValue mask="••••">
@@ -549,7 +562,7 @@ export function HomeExcelWorkbook({
                       </PrivateValue>
                     </td>
                     <td
-                      onClick={() => onInspectBucket(bs.bucket.id)}
+                      onClick={() => onDrill({ kind: "bucket", bucketId: bs.bucket.id })}
                       className="px-3 py-2 border-r cursor-pointer"
                     >
                       <div className="flex items-center gap-2">
@@ -719,7 +732,7 @@ export function HomeExcelWorkbook({
                   return (
                     <tr
                       key={mr.bucket.id}
-                      onClick={() => onInspectBucket(mr.bucket.id)}
+                      onClick={() => onDrill({ kind: "bucket", bucketId: mr.bucket.id })}
                       className="hover:bg-accent/50 cursor-pointer transition-colors"
                     >
                       <td className="sticky left-0 z-10 bg-card px-3 py-2 font-medium border-r whitespace-nowrap">
@@ -801,91 +814,90 @@ export function HomeExcelWorkbook({
             <table className="w-full text-xs sm:text-sm border-collapse">
               <thead>
                 <tr className="bg-muted/70 text-[11px] uppercase tracking-wider text-muted-foreground border-b">
-                  <th className="px-3 py-2 text-left border-r">Contributor</th>
-                  <th className="px-3 py-2 text-left border-r">Group</th>
-                  <th className="px-3 py-2 text-right border-r">Transactions</th>
-                  <th className="px-3 py-2 text-right border-r">Total Amount</th>
-                  <th className="px-3 py-2 text-right">Share</th>
+                  <th className="px-3 py-2 text-left border-r">Contributor (Tap to inspect)</th>
+                  <th className="px-3 py-2 text-left border-r">Source / Type</th>
+                  <th className="px-3 py-2 text-right border-r">Entries</th>
+                  <th className="px-3 py-2 text-right border-r">Contributed</th>
+                  <th className="px-3 py-2 text-right">Used in Expenses</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {summary.memberBreakdown.map((m) => {
-                  const tot =
-                    summary.coupleNetOutOfPocket + summary.parentsContributionTotal;
-                  const share = tot > 0 ? Math.round((m.total / tot) * 100) : 0;
-                  return (
-                    <tr key={m.id} className="hover:bg-accent/40">
-                      <td className="px-3 py-2.5 font-semibold border-r">{m.name}</td>
-                      <td className="px-3 py-2.5 text-muted-foreground border-r">
-                        Couple Contribution
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums border-r">
-                        {m.count}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-semibold tabular-nums border-r">
-                        <PrivateValue mask="••••">
-                          {formatCurrency(m.total, currency, locale)}
-                        </PrivateValue>
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
-                        {share}%
-                      </td>
-                    </tr>
-                  );
-                })}
+                {summary.memberBreakdown.map((m) => (
+                  <tr
+                    key={m.id}
+                    onClick={() => onDrill({ kind: "couple", memberId: m.id })}
+                    className="hover:bg-accent/50 cursor-pointer"
+                  >
+                    <td className="px-3 py-2.5 font-semibold border-r flex items-center gap-1.5">
+                      {m.name}
+                      <Eye className="h-3.5 w-3.5 text-muted-foreground ml-auto" />
+                    </td>
+                    <td className="px-3 py-2.5 text-muted-foreground border-r">
+                      Couple Own Contribution (Home Expenses)
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums border-r">
+                      {m.count}
+                    </td>
+                    <td className="px-3 py-2.5 text-right font-semibold tabular-nums border-r">
+                      <PrivateValue mask="••••">
+                        {formatCurrency(m.total, currency, locale)}
+                      </PrivateValue>
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
+                      <PrivateValue mask="••••">
+                        {formatCurrency(m.total, currency, locale)}
+                      </PrivateValue>
+                    </td>
+                  </tr>
+                ))}
 
-                {summary.familyContributors.map((fc) => {
-                  const tot =
-                    summary.coupleNetOutOfPocket + summary.parentsContributionTotal;
-                  const share = tot > 0 ? Math.round((fc.total / tot) * 100) : 0;
-                  return (
-                    <tr
-                      key={fc.key}
-                      onClick={() => onInspectBucket("parents")}
-                      className="bg-emerald-500/5 hover:bg-emerald-500/10 cursor-pointer"
-                    >
-                      <td className="px-3 py-2.5 font-semibold text-emerald-700 dark:text-emerald-400 border-r">
-                        {fc.label}
-                      </td>
-                      <td className="px-3 py-2.5 text-emerald-700/80 dark:text-emerald-400/80 border-r">
-                        Parents&apos; Contribution
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums border-r">
-                        {fc.count}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-emerald-700 dark:text-emerald-400 border-r">
-                        <PrivateValue mask="••••">
-                          {formatCurrency(fc.total, currency, locale)}
-                        </PrivateValue>
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
-                        {share}%
-                      </td>
-                    </tr>
-                  );
-                })}
+                {summary.familyContributors.map((fc) => (
+                  <tr
+                    key={fc.key}
+                    onClick={() => onDrill({ kind: "parents", contributor: fc.label })}
+                    className="bg-emerald-500/5 hover:bg-emerald-500/10 cursor-pointer"
+                  >
+                    <td className="px-3 py-2.5 font-semibold text-emerald-700 dark:text-emerald-400 border-r flex items-center gap-1.5">
+                      {fc.label}
+                      <Eye className="h-3.5 w-3.5 opacity-70 ml-auto" />
+                    </td>
+                    <td className="px-3 py-2.5 text-emerald-700/80 dark:text-emerald-400/80 border-r">
+                      Parents&apos; Contribution (Salary / Income)
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums border-r">
+                      {fc.count}
+                    </td>
+                    <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-emerald-700 dark:text-emerald-400 border-r">
+                      <PrivateValue mask="••••">
+                        {formatCurrency(fc.total, currency, locale)}
+                      </PrivateValue>
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
+                      <PrivateValue mask="••••">
+                        {formatCurrency(fc.usedTotal, currency, locale)}
+                      </PrivateValue>{" "}
+                      ({fc.usedCount})
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
 
-          {/* Exact Itemised Parents' Contribution Rows */}
+          {/* Exact Itemised Parents' Contribution Rows (Salary / Income) */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Exact Parents&apos; Contribution Transactions (
-                {
-                  summary.bucketSummaries.find((b) => b.bucket.id === "parents")
-                    ?.count ?? 0
-                }
-                )
+                1. Contributed by Parents — Salary / Income Entries (
+                {summary.parentContributionItems.length})
               </div>
               <Button
                 size="sm"
                 variant="ghost"
                 className="h-7 text-xs"
-                onClick={() => onInspectBucket("parents")}
+                onClick={() => onDrill({ kind: "parents" })}
               >
-                Open in modal
+                Open full modal
               </Button>
             </div>
             <div className="overflow-x-auto rounded-lg border">
@@ -894,16 +906,13 @@ export function HomeExcelWorkbook({
                   <tr className="bg-muted/70 text-[11px] uppercase tracking-wider text-muted-foreground border-b text-left">
                     <th className="px-3 py-2 border-r">Date</th>
                     <th className="px-3 py-2 border-r">Contributor</th>
+                    <th className="px-3 py-2 border-r">Category</th>
                     <th className="px-3 py-2 border-r">Transaction Note</th>
-                    <th className="px-3 py-2 text-right border-r">Amount</th>
-                    <th className="px-3 py-2 text-center">Action</th>
+                    <th className="px-3 py-2 text-right">Amount</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {(
-                    summary.bucketSummaries.find((b) => b.bucket.id === "parents")
-                      ?.items ?? []
-                  ).map((pi) => (
+                  {summary.parentContributionItems.map((pi) => (
                     <tr
                       key={pi.tx.id}
                       onClick={() => onSelectTransaction(pi.tx)}
@@ -915,36 +924,24 @@ export function HomeExcelWorkbook({
                       <td className="px-3 py-2 font-medium text-emerald-700 dark:text-emerald-400 border-r">
                         {pi.familyContributor ?? "Parents"}
                       </td>
+                      <td className="px-3 py-2 text-muted-foreground border-r">
+                        {pi.category?.name ?? "Salary"}
+                      </td>
                       <td className="px-3 py-2 border-r">{pi.tx.note || "—"}</td>
-                      <td className="px-3 py-2 text-right font-semibold tabular-nums border-r">
+                      <td className="px-3 py-2 text-right font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
                         <PrivateValue mask="••••">
                           {formatCurrency(Number(pi.tx.amount), currency, locale)}
                         </PrivateValue>
                       </td>
-                      <td
-                        className="px-3 py-2 text-center"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onReassignItem(pi);
-                        }}
-                      >
-                        <button
-                          type="button"
-                          className="text-xs text-primary hover:underline"
-                        >
-                          Move
-                        </button>
-                      </td>
                     </tr>
                   ))}
-                  {(summary.bucketSummaries.find((b) => b.bucket.id === "parents")
-                    ?.count ?? 0) === 0 && (
+                  {summary.parentContributionItems.length === 0 && (
                     <tr>
                       <td
                         colSpan={5}
                         className="px-3 py-6 text-center text-muted-foreground text-xs"
                       >
-                        No entries matched Appayya, Maava, Ajji, or &ldquo;from parents&rdquo; in this range.
+                        No Salary / Income entries matched Appayya, Maava, or Ajji in this range.
                       </td>
                     </tr>
                   )}
@@ -952,6 +949,52 @@ export function HomeExcelWorkbook({
               </table>
             </div>
           </div>
+
+          {/* Exact Home Expense Rows Where Parents' Money Was Used */}
+          {summary.parentUsedExpenseItems.length > 0 && (
+            <div className="space-y-2">
+              <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                2. Where Parents&apos; Money Was Used — Home Expense Entries (
+                {summary.parentUsedExpenseItems.length})
+              </div>
+              <div className="overflow-x-auto rounded-lg border">
+                <table className="w-full text-xs sm:text-sm border-collapse">
+                  <thead>
+                    <tr className="bg-muted/70 text-[11px] uppercase tracking-wider text-muted-foreground border-b text-left">
+                      <th className="px-3 py-2 border-r">Date</th>
+                      <th className="px-3 py-2 border-r">Used Funds From</th>
+                      <th className="px-3 py-2 border-r">Spent On Category</th>
+                      <th className="px-3 py-2 border-r">Transaction Note</th>
+                      <th className="px-3 py-2 text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {summary.parentUsedExpenseItems.map((pi) => (
+                      <tr
+                        key={pi.tx.id}
+                        onClick={() => onSelectTransaction(pi.tx)}
+                        className="hover:bg-accent/50 cursor-pointer"
+                      >
+                        <td className="px-3 py-2 border-r whitespace-nowrap">
+                          {pi.tx.occurred_on}
+                        </td>
+                        <td className="px-3 py-2 font-medium text-emerald-700 dark:text-emerald-400 border-r">
+                          {pi.usedParentFund}
+                        </td>
+                        <td className="px-3 py-2 border-r">{pi.bucket.shortLabel}</td>
+                        <td className="px-3 py-2 border-r">{pi.tx.note || "—"}</td>
+                        <td className="px-3 py-2 text-right font-semibold tabular-nums">
+                          <PrivateValue mask="••••">
+                            {formatCurrency(Number(pi.tx.amount), currency, locale)}
+                          </PrivateValue>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

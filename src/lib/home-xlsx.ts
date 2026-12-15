@@ -482,7 +482,7 @@ export function buildHomeTrackerXlsx({
   ];
 
   const activeBuckets = summary.bucketSummaries.filter(
-    (b) => b.count > 0 || b.budget
+    (b) => b.bucket.id !== "parents" && (b.count > 0 || b.budget)
   );
   const firstDataRow = 2;
   const lastDataRow = firstDataRow + Math.max(0, activeBuckets.length - 1);
@@ -658,28 +658,49 @@ export function buildHomeTrackerXlsx({
     ]);
   }
 
-  const parentItems =
-    summary.bucketSummaries.find((b) => b.bucket.id === "parents")?.items ?? [];
+  const parentItems = summary.parentContributionItems;
   if (parentItems.length > 0) {
     splitRows.push(
       [],
-      [{ v: "Itemised Parents' Contribution Entries", s: "textBold" }],
+      [{ v: "1. Contributed by Parents (Salary / Income Entries)", s: "textBold" }],
       [
         { v: "Date", s: "header" },
         { v: "Contributor", s: "header" },
         { v: "Exact Note", s: "header" },
         { v: "Amount", s: "header" },
-        { v: "Logged By", s: "header" },
+        { v: "Category", s: "header" },
       ]
     );
     for (const pi of parentItems) {
-      const payer = memberById.get(pi.tx.paid_by ?? pi.tx.user_id);
       splitRows.push([
         { v: pi.tx.occurred_on, s: "text" },
         { v: pi.familyContributor ?? "Parents", s: "textBold" },
         { v: pi.tx.note ?? "", s: "text" },
         { v: Number(pi.tx.amount), s: "currencyPositive" },
-        { v: payer?.display_name ?? payer?.email ?? "—", s: "muted" },
+        { v: pi.category?.name ?? "Salary", s: "muted" },
+      ]);
+    }
+  }
+
+  if (summary.parentUsedExpenseItems.length > 0) {
+    splitRows.push(
+      [],
+      [{ v: "2. Home Expenses Where Parents' Money Was Used", s: "textBold" }],
+      [
+        { v: "Date", s: "header" },
+        { v: "Used Funds From", s: "header" },
+        { v: "Exact Note", s: "header" },
+        { v: "Amount", s: "header" },
+        { v: "Spent On Category", s: "header" },
+      ]
+    );
+    for (const pi of summary.parentUsedExpenseItems) {
+      splitRows.push([
+        { v: pi.tx.occurred_on, s: "text" },
+        { v: pi.usedParentFund ?? "Parents", s: "textBold" },
+        { v: pi.tx.note ?? "", s: "text" },
+        { v: Number(pi.tx.amount), s: "currency" },
+        { v: pi.bucket.label, s: "muted" },
       ]);
     }
   }

@@ -166,6 +166,11 @@ export const BUILTIN_HOME_BUCKETS: HomeBucketDef[] = [
       "home loan",
       "house loan",
       "housing loan",
+      "loan downpayment",
+      "loan down payment",
+      "loan down-payment",
+      "loan advance",
+      "loan token",
       "loan emi",
       "pre emi",
       "pre-emi",
@@ -541,6 +546,12 @@ export const BUILTIN_HOME_BUCKETS: HomeBucketDef[] = [
       "m-sand",
       "p-sand",
       "tile adhesive",
+      "tile downpayment",
+      "tile down payment",
+      "tiles downpayment",
+      "tiles down payment",
+      "tile advance",
+      "tiles advance",
       "epoxy grout",
       "kitchen platform",
       "kitchen countertop",
@@ -1041,7 +1052,10 @@ export interface ClassifiedHomeTx {
   bucket: HomeBucketDef;
   matchedReason: string | null;
   room: RoomDef | null;
+  /** Non-null when note mentions Maava / Appayya / Ajji / explicit parent contribution */
   familyContributor: string | null;
+  /** True when this is an EXPENSE in Home that used money contributed by Maava / Appayya / Ajji */
+  usedParentFund: string | null;
   /** True if included via cross-category parent/note scan rather than primary Home category */
   fromCrossScan: boolean;
 }
@@ -1123,6 +1137,43 @@ export function applyNoteBracketTag(
   return stripped ? `${stripped} · ${tag}` : tag;
 }
 
+function scoreBucketAgainstText(
+  b: HomeBucketDef,
+  targetText: string
+): { score: number; matchedKw: string | null } {
+  let score = 0;
+  let matchedKw: string | null = null;
+
+  for (const phrase of b.strongPhrases) {
+    if (!phrase) continue;
+    if (targetText.includes(phrase)) {
+      const pts = 14 + Math.min(8, phrase.length / 3);
+      score += pts;
+      if (!matchedKw) matchedKw = phrase;
+    }
+  }
+
+  for (const tok of b.wordTokens) {
+    if (!tok) continue;
+    const re = new RegExp(`\\b${escapeRegex(tok)}\\b`, "i");
+    if (re.test(targetText)) {
+      score += 8;
+      if (!matchedKw) matchedKw = tok;
+    }
+  }
+
+  for (const stem of b.stems) {
+    if (!stem) continue;
+    if (targetText.includes(stem)) {
+      score += 6;
+      if (!matchedKw) matchedKw = stem;
+    }
+  }
+
+  if (b.isCustom && score > 0) score += 3;
+  return { score, matchedKw };
+}
+
 export function classifySingleHomeTx(
   tx: Transaction,
   category: Category | undefined,
@@ -1147,7 +1198,22 @@ export function classifySingleHomeTx(
   const rawNote = (tx.note ?? "").trim();
   const lowerNote = rawNote.toLowerCase();
 
-  // 3. User-defined custom keyword rules
+  // 3. INCOME entries (e.g. Salary category) mentioning Maava / Appayya / Ajji / "from parents"
+  //    = Parents contributed money!
+  //    EXPENSE entries mentioning Maava / Appayya / Ajji = money USED on a Home expense
+  //    (so expenses must be classified into WHAT they were spent on, NEVER into `parents`!).
+  const contributor = detectFamilyContributor(tx.note);
+  if (tx.type === "income" && contributor) {
+    const parentsBucket = byId.get("parents");
+    if (parentsBucket) {
+      return {
+        bucket: parentsBucket,
+        reason: `Contributed by ${contributor} (${category?.name ?? "Income"})`,
+      };
+    }
+  }
+
+  // 4. User-defined custom keyword rules
   for (const rule of settings.customRules) {
     const kw = rule.keyword.trim().toLowerCase();
     if (!kw) continue;
@@ -1162,58 +1228,19 @@ export function classifySingleHomeTx(
     }
   }
 
-  // 4. Score against all buckets (excluding "other")
-  // For "parents", strip room mentions like "parents room wardrobe" so room renovations
-  // are never mistaken for financial contributions from parents.
-  const lowerWithoutRoomNoise = lowerNote.replace(ROOM_OWNERSHIP_NOISE_RE, " ");
-  const isExplicitCoupleContribution = COUPLE_SELF_CONTRIB_RE.test(lowerNote);
-
+  // 5. TWO-PASS SCORING FOR EXPENSES:
+  //    Pass 1: Score specific categories FIRST (Loan, Registration, Legal, Water, Plumbing,
+  //            Carpentry, Electrical, Civil/Tiles, Painting, Grill, Design, Appliances, Shifting, Custom).
+  //            We intentionally hold `downpayment` for Pass 2 because words like "downpayment",
+  //            "advance", and "token" are payment stages — so "loan downpayment" MUST go to Loan,
+  //            and "tile downpayment" MUST go to Civil & Tiles!
   let bestBucket: HomeBucketDef | null = null;
   let bestScore = 0;
   let bestKeyword: string | null = null;
 
   for (const b of buckets) {
-    if (b.id === "other") continue;
-    if (b.id === "parents" && isExplicitCoupleContribution) continue;
-
-    const targetText = b.id === "parents" ? lowerWithoutRoomNoise : lowerNote;
-    let score = 0;
-    let matchedKw: string | null = null;
-
-    for (const phrase of b.strongPhrases) {
-      if (!phrase) continue;
-      if (targetText.includes(phrase)) {
-        const pts = 14 + Math.min(8, phrase.length / 3);
-        score += pts;
-        if (!matchedKw) matchedKw = phrase;
-      }
-    }
-
-    for (const tok of b.wordTokens) {
-      if (!tok) continue;
-      const re = new RegExp(`\\b${escapeRegex(tok)}\\b`, "i");
-      if (re.test(targetText)) {
-        score += 8;
-        if (!matchedKw) matchedKw = tok;
-      }
-    }
-
-    for (const stem of b.stems) {
-      if (!stem) continue;
-      if (targetText.includes(stem)) {
-        score += 6;
-        if (!matchedKw) matchedKw = stem;
-      }
-    }
-
-    // Custom buckets get a slight tie-breaker boost when matched
-    if (b.isCustom && score > 0) score += 3;
-
-    // Explicit kinship contributors (appayya, maava, ajji, "from parents") win ties cleanly
-    if (b.id === "parents" && score > 0) {
-      score += 18;
-    }
-
+    if (b.id === "other" || b.id === "parents" || b.id === "downpayment") continue;
+    const { score, matchedKw } = scoreBucketAgainstText(b, lowerNote);
     if (score > bestScore) {
       bestScore = score;
       bestBucket = b;
@@ -1225,14 +1252,25 @@ export function classifySingleHomeTx(
     return { bucket: bestBucket, reason: bestKeyword ? `Matched "${bestKeyword}"` : null };
   }
 
-  // 5. Category-level hints ONLY for explicit EMI/Loan/Registration categories.
-  // NEVER fall back income/transfer entries to "parents" — couple contributions must stay couple contributions!
+  //    Pass 2: Check House Down Payment & Purchase (only when no specific trade/loan matched!)
+  const downpaymentBucket = byId.get("downpayment");
+  if (downpaymentBucket) {
+    const { score, matchedKw } = scoreBucketAgainstText(downpaymentBucket, lowerNote);
+    if (score > 0) {
+      return {
+        bucket: downpaymentBucket,
+        reason: matchedKw ? `Matched "${matchedKw}"` : "House purchase / down payment",
+      };
+    }
+    if (COUPLE_SELF_CONTRIB_RE.test(lowerNote)) {
+      return { bucket: downpaymentBucket, reason: "Couple contribution" };
+    }
+  }
+
+  // 6. Category-level hint ONLY for explicit EMI/Loan categories
   const catName = (category?.name ?? "").toLowerCase();
   if (catName.includes("emi") || catName.includes("loan")) {
     return { bucket: byId.get("loan") ?? fallback, reason: `Category: ${category?.name}` };
-  }
-  if (isExplicitCoupleContribution) {
-    return { bucket: byId.get("downpayment") ?? fallback, reason: "Couple contribution" };
   }
 
   return { bucket: fallback, reason: null };
@@ -1240,11 +1278,6 @@ export function classifySingleHomeTx(
 
 /* ---------- Cross-Category Smart Detection ---------- */
 
-const HOME_ANCHOR_RE = /\b(home|house|flat|apartment|villa|renovation|interiors?|property)\b/i;
-const PARENT_ANCHOR_RE =
-  /\b(appayya|apayya|appaya|apaya|appaiah|apaiah|appaiya|maava|mava|mawa|mavaa|ajji|aji|aaji|ajja|atthe|atte|avva|parents?|mom|dad|mother|father|amma|appa|papa|mummy|in-?laws?|family contribution|gift from)\b/i;
-const DIRECT_KINSHIP_INFLOW_RE =
-  /\b(appayya|apayya|appaya|apaya|appaiah|apaiah|appaiya|maava|mava|mawa|mavaa|ajji|aji|aaji)\b/i;
 const STRONG_CROSS_RE =
   /\b(home loan|house loan|down\s?payment|stamp duty|sale deed|griha\s?pravesh|gruhapravesam|modular kitchen|borewell)\b/i;
 
@@ -1264,37 +1297,46 @@ export function selectAndClassifyHomeTransactions(
   for (const tx of allTxs) {
     if (resolved.from && tx.occurred_on < resolved.from) continue;
     if (resolved.to && tx.occurred_on > resolved.to) continue;
-    if (!settings.includeTypes[tx.type]) continue;
 
     const inPrimaryCat = activeCatIds.has(tx.category_id);
     const hasManualOverride = Boolean(settings.txOverrides[tx.id]);
+    const familyContributor = detectFamilyContributor(tx.note);
+
+    // Salary / Income entry with Maava / Appayya / Ajji / "from parents" in note
+    // = Parents contributed money! Always include when autoDetectParentInflows is on.
+    const isParentIncomeContribution =
+      settings.autoDetectParentInflows &&
+      tx.type === "income" &&
+      Boolean(familyContributor);
+
+    if (!isParentIncomeContribution && !settings.includeTypes[tx.type]) continue;
+
     let fromCrossScan = false;
 
     if (!inPrimaryCat && !hasManualOverride) {
-      const note = tx.note ?? "";
-      if (!note) continue;
-
-      // Auto-detect parent contributions logged under Income/Transfer/Gifts mentioning home/house
-      // OR explicitly mentioning Appayya / Maava / Ajji on an Income/Transfer entry
-      const isParentHomeInflow =
-        settings.autoDetectParentInflows &&
-        (tx.type === "income" || tx.type === "transfer") &&
-        ((HOME_ANCHOR_RE.test(note) && PARENT_ANCHOR_RE.test(note)) ||
-          DIRECT_KINSHIP_INFLOW_RE.test(note));
-
-      // Optional broader cross-category note scan
-      const isCrossNoteMatch =
-        settings.crossScanAllCategories &&
-        (STRONG_CROSS_RE.test(note) || /\b\[home\]/i.test(note));
-
-      if (!isParentHomeInflow && !isCrossNoteMatch) continue;
-      fromCrossScan = true;
+      if (isParentIncomeContribution) {
+        fromCrossScan = true;
+      } else {
+        const note = tx.note ?? "";
+        if (!note) continue;
+        const isCrossNoteMatch =
+          settings.crossScanAllCategories &&
+          (STRONG_CROSS_RE.test(note) || /\b\[home\]/i.test(note));
+        if (!isCrossNoteMatch) continue;
+        fromCrossScan = true;
+      }
+    } else if (inPrimaryCat && tx.type === "income" && !familyContributor && !hasManualOverride) {
+      // Ignore unrelated non-parent income rows unless explicitly overridden
+      continue;
     }
 
     const cat = catById.get(tx.category_id);
     const { bucket, reason } = classifySingleHomeTx(tx, cat, buckets, settings);
     const room = detectRoom(tx.note);
-    const familyContributor = detectFamilyContributor(tx.note);
+    // When an EXPENSE in Home mentions Maava / Appayya / Ajji, it means that parent's
+    // contributed money was USED to pay this Home expense!
+    const usedParentFund =
+      tx.type !== "income" && bucket.id !== "parents" ? familyContributor : null;
 
     out.push({
       tx,
@@ -1303,6 +1345,7 @@ export function selectAndClassifyHomeTransactions(
       matchedReason: reason,
       room,
       familyContributor,
+      usedParentFund,
       fromCrossScan,
     });
   }
@@ -1344,10 +1387,18 @@ export interface HomeAnalyticsSummary {
   registrationTotal: number;
   /** Legal & Advocate Fees bucket total (separated from Registration!) */
   legalTotal: number;
-  /** Parents & Family Contributions total (strictly Appayya, Maava, Ajji & explicit parent entries) */
+  /** Parents & Family Contributions total (from Salary / Income entries with Maava, Appayya, Ajji) */
   parentsContributionTotal: number;
-  /** Net paid out-of-pocket by the couple */
+  /** Amount of parents' contribution used across Home expense entries mentioning Maava, Appayya, Ajji */
+  parentsUsedInExpensesTotal: number;
+  /** Exact items where parents contributed money (Salary / Income entries) */
+  parentContributionItems: ClassifiedHomeTx[];
+  /** Exact Home expense items where parents' contributed money was used */
+  parentUsedExpenseItems: ClassifiedHomeTx[];
+  /** Net paid out-of-pocket by the couple (Sanidhya + Adi's own Home expenses) */
   coupleNetOutOfPocket: number;
+  /** Exact Home expense items paid from the couple's own funds (Sanidhya + Adi) */
+  coupleOwnExpenseItems: ClassifiedHomeTx[];
   /** Gross sum of every tracked entry */
   grossDocumentedTotal: number;
   firstDate: string | null;
@@ -1368,16 +1419,24 @@ export interface HomeAnalyticsSummary {
   memberBreakdown: {
     id: string;
     name: string;
+    /** Own-pocket couple contribution total (excludes expenses funded by parents) */
     total: number;
+    /** Gross total of Home expenses logged as paid_by this member */
+    grossPaidTotal: number;
     count: number;
     pct: number;
+    items: ClassifiedHomeTx[];
   }[];
   familyContributors: {
     key: string;
     label: string;
     searchToken: string;
+    /** Contributed via Salary / Income */
     total: number;
     count: number;
+    /** Used across Home expenses */
+    usedTotal: number;
+    usedCount: number;
   }[];
   monthlySeries: {
     rows: Record<string, string | number>[];
@@ -1404,11 +1463,9 @@ export function computeHomeAnalytics(
 ): HomeAnalyticsSummary {
   let purchasePhaseTotal = 0;
   let renovationPhaseTotal = 0;
-  let parentsContributionTotal = 0;
-  let parentOutflowTotal = 0;
   let parentInflowTotal = 0;
-  let coupleInflowTotal = 0;
-  let grossDocumentedTotal = 0;
+  let parentsUsedInExpensesTotal = 0;
+  let coupleOwnExpenseTotal = 0;
 
   let firstDate: string | null = null;
   let latestDate: string | null = null;
@@ -1416,9 +1473,12 @@ export function computeHomeAnalytics(
   const byBucket = new Map<string, ClassifiedHomeTx[]>();
   for (const b of buckets) byBucket.set(b.id, []);
 
+  const parentContributionItems: ClassifiedHomeTx[] = [];
+  const parentUsedExpenseItems: ClassifiedHomeTx[] = [];
+  const coupleOwnExpenseItems: ClassifiedHomeTx[] = [];
+
   for (const item of items) {
     const amt = Number(item.tx.amount);
-    grossDocumentedTotal += amt;
 
     if (!firstDate || item.tx.occurred_on < firstDate) firstDate = item.tx.occurred_on;
     if (!latestDate || item.tx.occurred_on > latestDate) latestDate = item.tx.occurred_on;
@@ -1427,57 +1487,75 @@ export function computeHomeAnalytics(
     list.push(item);
     byBucket.set(item.bucket.id, list);
 
-    const isParentItem =
-      item.bucket.phase === "contribution" || item.bucket.id === "parents";
+    const isParentContributionRow =
+      item.bucket.id === "parents" || item.bucket.phase === "contribution";
 
-    if (isParentItem) {
-      parentsContributionTotal += amt;
-      if (item.tx.type === "income") parentInflowTotal += amt;
-      else parentOutflowTotal += amt;
-    } else if (item.tx.type === "income") {
-      // Couple's own income/funding logged under Home — NEVER count as Parents' Contribution!
-      coupleInflowTotal += amt;
-    } else if (item.bucket.phase === "purchase") {
-      purchasePhaseTotal += amt;
-    } else {
-      renovationPhaseTotal += amt;
+    if (isParentContributionRow) {
+      // Salary / Income entry with Maava / Appayya / Ajji = money CONTRIBUTED by parents
+      parentInflowTotal += amt;
+      parentContributionItems.push(item);
+    } else if (item.tx.type !== "income") {
+      // Home Expense / Investment / Transfer = money SPENT on the house
+      if (item.bucket.phase === "purchase") {
+        purchasePhaseTotal += amt;
+      } else {
+        renovationPhaseTotal += amt;
+      }
+
+      if (item.usedParentFund) {
+        // Expense note mentions Maava / Appayya / Ajji = USED parents' contributed money
+        parentsUsedInExpensesTotal += amt;
+        parentUsedExpenseItems.push(item);
+      } else {
+        // Paid from Couple's (Sanidhya & Adi's) own money!
+        coupleOwnExpenseTotal += amt;
+        coupleOwnExpenseItems.push(item);
+      }
     }
   }
 
-  // Exact, zero-double-subtraction project & couple math:
-  // nonParentOutflow = purchasePhaseTotal + renovationPhaseTotal (paid by the couple)
-  const nonParentOutflow = purchasePhaseTotal + renovationPhaseTotal;
-  let totalProjectSpend = nonParentOutflow + parentOutflowTotal;
-  let coupleNetOutOfPocket = Math.max(0, nonParentOutflow - parentInflowTotal);
+  parentContributionItems.sort((a, b) => b.tx.occurred_on.localeCompare(a.tx.occurred_on));
+  parentUsedExpenseItems.sort((a, b) => b.tx.occurred_on.localeCompare(a.tx.occurred_on));
+  coupleOwnExpenseItems.sort((a, b) => b.tx.occurred_on.localeCompare(a.tx.occurred_on));
 
-  if (settings.parentContributionMode === "offset" && parentOutflowTotal > 0 && parentInflowTotal === 0) {
-    // Only if user explicitly chose "offset" because they logged a parent inflow as an expense row
-    totalProjectSpend = nonParentOutflow;
-    coupleNetOutOfPocket = Math.max(0, nonParentOutflow - parentOutflowTotal);
-  } else if (settings.parentContributionMode === "regular") {
-    totalProjectSpend = nonParentOutflow + parentOutflowTotal;
-    coupleNetOutOfPocket = totalProjectSpend;
+  // Total spent on the house = all Home expenses (purchase + renovation), NEVER inflated by Salary inflows!
+  const totalProjectSpend = purchasePhaseTotal + renovationPhaseTotal;
+  const grossDocumentedTotal = totalProjectSpend;
+
+  // Parents' Contribution = sum of Salary/Income entries with Maava/Appayya/Ajji
+  // (fallback to parentsUsedInExpensesTotal ONLY if zero Salary/Income entries exist)
+  const parentsContributionTotal =
+    parentContributionItems.length > 0 ? parentInflowTotal : parentsUsedInExpensesTotal;
+
+  // Couple's Net Contribution (Sanidhya + Adi):
+  // - When Home expenses mark which rows used parents' money (`usedParentFund`),
+  //   `coupleOwnExpenseTotal` IS the exact rupee-for-rupee sum of Sanidhya + Adi's own contributions!
+  // - If NO Home expense was marked with `maava`/`appayya`/`ajji` (`parentUsedExpenseItems.length === 0`),
+  //   subtract `parentsContributionTotal` only when totalProjectSpend exceeds it.
+  let coupleNetOutOfPocket = coupleOwnExpenseTotal;
+  if (
+    parentUsedExpenseItems.length === 0 &&
+    parentsContributionTotal > 0 &&
+    totalProjectSpend > parentsContributionTotal &&
+    settings.parentContributionMode !== "regular"
+  ) {
+    coupleNetOutOfPocket = totalProjectSpend - parentsContributionTotal;
   }
 
-  // Edge case: if all Home entries so far are logged as income rows (funding pool)
-  if (totalProjectSpend === 0 && (coupleInflowTotal > 0 || parentsContributionTotal > 0)) {
-    totalProjectSpend = coupleInflowTotal + parentsContributionTotal;
-    coupleNetOutOfPocket = coupleInflowTotal;
-  }
-
-  const denominator = Math.max(1, totalProjectSpend || grossDocumentedTotal);
+  const denominator = Math.max(1, totalProjectSpend || parentsContributionTotal);
 
   const bucketSummaries: BucketSummary[] = buckets
     .map((bucket) => {
-      const bItems = (byBucket.get(bucket.id) ?? []).sort((a, b) =>
-        b.tx.occurred_on.localeCompare(a.tx.occurred_on)
-      );
+      const bItems =
+        bucket.id === "parents"
+          ? parentContributionItems.length > 0
+            ? parentContributionItems
+            : parentUsedExpenseItems
+          : (byBucket.get(bucket.id) ?? []).sort((a, b) =>
+              b.tx.occurred_on.localeCompare(a.tx.occurred_on)
+            );
       const total = bItems.reduce((s, x) => s + Number(x.tx.amount), 0);
       const budget = settings.bucketBudgets[bucket.id] ?? null;
-      const minAmt = bItems.length
-        ? Math.min(...bItems.map((x) => Number(x.tx.amount)))
-        : 0;
-      void minAmt;
       return {
         bucket,
         total,
@@ -1498,9 +1576,12 @@ export function computeHomeAnalytics(
   const registrationTotal = sumOfBucket("registration");
   const legalTotal = sumOfBucket("legal");
 
-  // Category × Month cross-tab matrix (for Living Excel Workbook & .xlsx export)
+  // Category × Month cross-tab matrix (Home Expense categories only so totals equal Total Project Spend!)
+  const expenseOnlyItems = items.filter(
+    (x) => x.tx.type !== "income" && x.bucket.id !== "parents"
+  );
   const allMonthKeysSet = new Set<string>();
-  for (const item of items) {
+  for (const item of expenseOnlyItems) {
     allMonthKeysSet.add(monthKey(new Date(item.tx.occurred_on)));
   }
   const orderedMonthKeys = [...allMonthKeysSet].sort((a, b) => a.localeCompare(b));
@@ -1508,7 +1589,7 @@ export function computeHomeAnalytics(
   for (const mk of orderedMonthKeys) monthTotalsByKey[mk] = 0;
 
   const matrixRows = bucketSummaries
-    .filter((bs) => bs.count > 0 || bs.budget)
+    .filter((bs) => bs.bucket.id !== "parents" && (bs.count > 0 || bs.budget))
     .map((bs) => {
       const byMonth: Record<string, number> = {};
       for (const mk of orderedMonthKeys) byMonth[mk] = 0;
@@ -1538,8 +1619,8 @@ export function computeHomeAnalytics(
 
   // Room breakdown
   const roomMap = new Map<string, { room: RoomDef; total: number; count: number }>();
-  for (const item of items) {
-    if (!item.room || item.bucket.phase === "contribution") continue;
+  for (const item of expenseOnlyItems) {
+    if (!item.room) continue;
     const cur = roomMap.get(item.room.id) ?? { room: item.room, total: 0, count: 0 };
     cur.total += Number(item.tx.amount);
     cur.count += 1;
@@ -1547,50 +1628,64 @@ export function computeHomeAnalytics(
   }
   const roomSummaries = [...roomMap.values()].sort((a, b) => b.total - a.total);
 
-  // Member breakdown (couple's direct contributions — excludes Parents' Contribution items!)
-  const memberMap = new Map<string, { id: string; name: string; total: number; count: number }>();
+  // Member breakdown (Sanidhya & Adi's exact contributions + transaction lists!)
+  const memberMap = new Map<
+    string,
+    {
+      id: string;
+      name: string;
+      total: number;
+      grossPaidTotal: number;
+      count: number;
+      items: ClassifiedHomeTx[];
+    }
+  >();
   for (const m of members) {
     memberMap.set(m.id, {
       id: m.id,
       name: m.display_name ?? m.email?.split("@")[0] ?? "Member",
       total: 0,
+      grossPaidTotal: 0,
       count: 0,
+      items: [],
     });
   }
-  let memberSum = 0;
-  for (const item of items) {
-    if (
-      settings.parentContributionMode !== "regular" &&
-      (item.bucket.phase === "contribution" || item.bucket.id === "parents")
-    ) {
-      continue;
-    }
-    // Skip couple income rows only if non-income expense rows exist (to avoid double counting)
-    if (item.tx.type === "income" && nonParentOutflow > 0) continue;
+  let memberOwnSum = 0;
+  for (const item of expenseOnlyItems) {
     const key = item.tx.paid_by ?? item.tx.user_id;
     let row = memberMap.get(key);
     if (!row) {
-      row = { id: key, name: "Household Member", total: 0, count: 0 };
+      row = {
+        id: key,
+        name: "Household Member",
+        total: 0,
+        grossPaidTotal: 0,
+        count: 0,
+        items: [],
+      };
       memberMap.set(key, row);
     }
     const amt = Number(item.tx.amount);
-    row.total += amt;
-    row.count += 1;
-    memberSum += amt;
+    row.grossPaidTotal += amt;
+
+    // Only count towards Sanidhya/Adi's own contribution when it did NOT use parent funds
+    if (!item.usedParentFund) {
+      row.total += amt;
+      row.count += 1;
+      row.items.push(item);
+      memberOwnSum += amt;
+    }
   }
   const memberBreakdown = [...memberMap.values()]
     .map((m) => ({
       ...m,
-      pct: memberSum > 0 ? Math.round((m.total / memberSum) * 100) : 0,
+      items: m.items.sort((a, b) => b.tx.occurred_on.localeCompare(a.tx.occurred_on)),
+      pct: memberOwnSum > 0 ? Math.round((m.total / memberOwnSum) * 100) : 0,
     }))
     .sort((a, b) => b.total - a.total);
 
-  // Monthly stacked series + cumulative curve
-  const spendItems = items.filter(
-    (x) =>
-      x.tx.type !== "income" &&
-      !(settings.parentContributionMode === "offset" && x.bucket.phase === "contribution")
-  );
+  // Monthly stacked series + cumulative curve (Home Expenses only)
+  const spendItems = expenseOnlyItems;
   const topBucketIds = bucketSummaries
     .filter((b) => b.total > 0 && b.bucket.phase !== "contribution")
     .slice(0, 7)
@@ -1665,76 +1760,59 @@ export function computeHomeAnalytics(
     b.tx.occurred_on.localeCompare(a.tx.occurred_on)
   );
 
-  // Per-contributor breakdown inside Parents & Family Contributions
-  const FAMILY_GROUPS: { key: string; label: string; searchToken: string; re: RegExp }[] = [
-    {
-      key: "appayya",
-      label: "Appayya",
-      searchToken: "appayya",
-      re: /\b(appayya|apayya|appaya|apaya|appaiah|apaiah|appaiya|appayyas|appayyana)\b/i,
-    },
-    {
-      key: "maava",
-      label: "Maava",
-      searchToken: "maava",
-      re: /\b(maava|mava|mawa|mavaa|maavas|mavas|maavana)\b/i,
-    },
-    {
-      key: "ajji",
-      label: "Ajji",
-      searchToken: "ajji",
-      re: /\b(ajji|aji|aaji|ajjis|ajjina)\b/i,
-    },
-    {
-      key: "atthe",
-      label: "Atthe",
-      searchToken: "atthe",
-      re: /\b(atthe|atte|athey)\b/i,
-    },
-    {
-      key: "amma-appa",
-      label: "Amma / Appa / Parents",
-      searchToken: "parents",
-      re: /\b(amma|appa|avva|mom|dad|mother|father|papa|mummy|parents?|in-?laws?)\b/i,
-    },
-  ];
   const contribMap = new Map<
     string,
-    { key: string; label: string; searchToken: string; total: number; count: number }
-  >();
-  for (const item of byBucket.get("parents") ?? []) {
-    const note = item.tx.note ?? "";
-    const amt = Number(item.tx.amount);
-    let matchedAny = false;
-    for (const fg of FAMILY_GROUPS) {
-      if (fg.re.test(note)) {
-        const cur = contribMap.get(fg.key) ?? {
-          key: fg.key,
-          label: fg.label,
-          searchToken: fg.searchToken,
-          total: 0,
-          count: 0,
-        };
-        cur.total += amt;
-        cur.count += 1;
-        contribMap.set(fg.key, cur);
-        matchedAny = true;
-      }
+    {
+      key: string;
+      label: string;
+      searchToken: string;
+      total: number;
+      count: number;
+      usedTotal: number;
+      usedCount: number;
     }
-    if (!matchedAny) {
-      const cur = contribMap.get("family-other") ?? {
-        key: "family-other",
-        label: "Family",
-        searchToken: "",
+  >();
+
+  const ensureContributor = (label: string) => {
+    const key = label.toLowerCase();
+    let cur = contribMap.get(key);
+    if (!cur) {
+      cur = {
+        key,
+        label,
+        searchToken: key,
         total: 0,
         count: 0,
+        usedTotal: 0,
+        usedCount: 0,
       };
-      cur.total += amt;
-      cur.count += 1;
-      contribMap.set("family-other", cur);
+      contribMap.set(key, cur);
+    }
+    return cur;
+  };
+
+  for (const item of parentContributionItems) {
+    const who = item.familyContributor ?? "Parents";
+    const row = ensureContributor(who);
+    row.total += Number(item.tx.amount);
+    row.count += 1;
+  }
+
+  for (const item of parentUsedExpenseItems) {
+    const who = item.usedParentFund ?? "Parents";
+    const row = ensureContributor(who);
+    row.usedTotal += Number(item.tx.amount);
+    row.usedCount += 1;
+    // Fallback only when zero Salary/Income contributions exist at all
+    if (parentContributionItems.length === 0) {
+      row.total += Number(item.tx.amount);
+      row.count += 1;
     }
   }
-  const familyContributors = [...contribMap.values()].sort((a, b) => b.total - a.total);
+
+  const familyContributors = [...contribMap.values()].sort(
+    (a, b) => (b.total || b.usedTotal) - (a.total || a.usedTotal)
+  );
 
   return {
     items,
@@ -1746,7 +1824,11 @@ export function computeHomeAnalytics(
     registrationTotal,
     legalTotal,
     parentsContributionTotal,
+    parentsUsedInExpensesTotal,
+    parentContributionItems,
+    parentUsedExpenseItems,
     coupleNetOutOfPocket,
+    coupleOwnExpenseItems,
     grossDocumentedTotal,
     firstDate,
     latestDate,

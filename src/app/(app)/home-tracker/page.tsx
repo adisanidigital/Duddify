@@ -35,7 +35,10 @@ import { CategoryPie, MonthBars, TrendArea } from "@/components/charts";
 import { TransactionForm } from "@/components/transaction-form";
 import { TransactionDetailDialog } from "@/components/transaction-detail-dialog";
 import { HomeTrackerSettingsBody } from "@/components/home-tracker-settings";
-import { HomeBucketDetailDialog } from "@/components/home-bucket-detail-dialog";
+import {
+  HomeBucketDetailDialog,
+  type DrilldownTarget,
+} from "@/components/home-bucket-detail-dialog";
 import { HomeExcelWorkbook } from "@/components/home-excel-workbook";
 import { buildHomeTrackerXlsx } from "@/lib/home-xlsx";
 import { PrivateValue } from "@/components/private-value";
@@ -154,7 +157,7 @@ export default function HomeTrackerPage() {
   const [viewingTxId, setViewingTxId] = React.useState<string | null>(null);
   const [editingTx, setEditingTx] = React.useState<Transaction | null>(null);
   const [taggingItem, setTaggingItem] = React.useState<ClassifiedHomeTx | null>(null);
-  const [inspectBucketId, setInspectBucketId] = React.useState<string | null>(null);
+  const [drillTarget, setDrillTarget] = React.useState<DrilldownTarget>(null);
 
   const allBuckets = React.useMemo(() => getAllHomeBuckets(settings), [settings]);
   const activeCatIds = React.useMemo(
@@ -400,19 +403,13 @@ export default function HomeTrackerPage() {
     }
   };
 
-  const inspectedBucketSummary = React.useMemo(
-    () =>
-      inspectBucketId
-        ? summary.bucketSummaries.find((b) => b.bucket.id === inspectBucketId) ?? null
-        : null,
-    [inspectBucketId, summary.bucketSummaries]
-  );
-
   const visibleBucketSummaries = React.useMemo(
     () =>
       showZeroBuckets
-        ? summary.bucketSummaries
-        : summary.bucketSummaries.filter((b) => b.count > 0 || b.budget),
+        ? summary.bucketSummaries.filter((b) => b.bucket.id !== "parents")
+        : summary.bucketSummaries.filter(
+            (b) => b.bucket.id !== "parents" && (b.count > 0 || b.budget)
+          ),
     [showZeroBuckets, summary.bucketSummaries]
   );
 
@@ -865,14 +862,14 @@ export default function HomeTrackerPage() {
           members={members}
           currency={currency}
           locale={locale}
-          onInspectBucket={(id) => setInspectBucketId(id)}
+          onDrill={(t) => setDrillTarget(t)}
           onSelectTransaction={(tx) => setViewingTxId(tx.id)}
           onReassignItem={(it) => setTaggingItem(it)}
           onDownloadXlsx={downloadXlsx}
         />
       ) : (
         <>
-      {/* 7 Key Pillar Cards (Registration & Legal Separated!) */}
+      {/* 7 Key Pillar Cards (Every single card opens an instant breakdown popup!) */}
       <StaggerChildren
         className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5 print:grid-cols-4"
         delay={0.04}
@@ -887,20 +884,20 @@ export default function HomeTrackerPage() {
             currency={currency}
             locale={locale}
             active={bucketFilter === "downpayment"}
-            onClick={() => setInspectBucketId("downpayment")}
+            onClick={() => setDrillTarget({ kind: "bucket", bucketId: "downpayment" })}
           />
         </StaggerItem>
         <StaggerItem>
           <PillarCard
             label="Loan & EMI"
             value={summary.loanTotal}
-            sub="Tap to view items"
+            sub="Loan & downpayment"
             color="#6366f1"
             icon={<Landmark className="h-4 w-4" />}
             currency={currency}
             locale={locale}
             active={bucketFilter === "loan"}
-            onClick={() => setInspectBucketId("loan")}
+            onClick={() => setDrillTarget({ kind: "bucket", bucketId: "loan" })}
           />
         </StaggerItem>
         <StaggerItem>
@@ -913,7 +910,7 @@ export default function HomeTrackerPage() {
             currency={currency}
             locale={locale}
             active={bucketFilter === "registration"}
-            onClick={() => setInspectBucketId("registration")}
+            onClick={() => setDrillTarget({ kind: "bucket", bucketId: "registration" })}
           />
         </StaggerItem>
         <StaggerItem>
@@ -926,23 +923,20 @@ export default function HomeTrackerPage() {
             currency={currency}
             locale={locale}
             active={bucketFilter === "legal"}
-            onClick={() => setInspectBucketId("legal")}
+            onClick={() => setDrillTarget({ kind: "bucket", bucketId: "legal" })}
           />
         </StaggerItem>
         <StaggerItem>
           <PillarCard
             label="Renovation"
             value={summary.renovationPhaseTotal}
-            sub="Plumbing, wood, civil…"
+            sub="Tap to view items"
             color="#f59e0b"
             icon={<Wrench className="h-4 w-4" />}
             currency={currency}
             locale={locale}
             active={phaseFilter === "renovation" && bucketFilter === "all"}
-            onClick={() => {
-              setBucketFilter("all");
-              setPhaseFilter((cur) => (cur === "renovation" ? "all" : "renovation"));
-            }}
+            onClick={() => setDrillTarget({ kind: "renovation" })}
           />
         </StaggerItem>
         <StaggerItem>
@@ -952,27 +946,34 @@ export default function HomeTrackerPage() {
             sub={
               summary.familyContributors.length > 0
                 ? summary.familyContributors.map((fc) => fc.label).join(" · ")
-                : "Tap to view items"
+                : "Salary inflows · tap"
             }
             color="#10b981"
             icon={<HeartHandshake className="h-4 w-4" />}
             currency={currency}
             locale={locale}
             active={bucketFilter === "parents"}
-            onClick={() => setInspectBucketId("parents")}
+            onClick={() => setDrillTarget({ kind: "parents" })}
           />
         </StaggerItem>
         <StaggerItem>
           <PillarCard
             label="Couple Net"
             value={summary.coupleNetOutOfPocket}
-            sub="Your net contribution"
+            sub={
+              summary.memberBreakdown.filter((m) => m.total > 0).length > 0
+                ? summary.memberBreakdown
+                    .filter((m) => m.total > 0)
+                    .map((m) => m.name)
+                    .join(" & ")
+                : "Tap to view items"
+            }
             color="#ec4899"
             icon={<Users className="h-4 w-4" />}
             currency={currency}
             locale={locale}
             active={false}
-            onClick={clearDrillFilters}
+            onClick={() => setDrillTarget({ kind: "couple" })}
           />
         </StaggerItem>
       </StaggerChildren>
@@ -1037,7 +1038,9 @@ export default function HomeTrackerPage() {
                     <button
                       key={bs.bucket.id}
                       type="button"
-                      onClick={() => setInspectBucketId(bs.bucket.id)}
+                      onClick={() =>
+                        setDrillTarget({ kind: "bucket", bucketId: bs.bucket.id })
+                      }
                       className={cn(
                         "group text-left rounded-xl border p-3 transition-all",
                         isSelected
@@ -1265,7 +1268,7 @@ export default function HomeTrackerPage() {
                       key={m.id}
                       type="button"
                       onClick={() =>
-                        setMemberFilter((cur) => (cur === m.id ? "all" : m.id))
+                        setDrillTarget({ kind: "couple", memberId: m.id })
                       }
                       className={cn(
                         "w-full text-left rounded-lg p-2 -mx-2 transition-colors",
@@ -1296,11 +1299,12 @@ export default function HomeTrackerPage() {
                   );
                 })}
 
-                {summary.parentsContributionTotal > 0 && (
+                {(summary.parentsContributionTotal > 0 ||
+                  summary.parentsUsedInExpensesTotal > 0) && (
                   <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-2.5 space-y-2">
                     <button
                       type="button"
-                      onClick={() => setInspectBucketId("parents")}
+                      onClick={() => setDrillTarget({ kind: "parents" })}
                       className="w-full text-left flex items-center justify-between text-xs hover:opacity-85 transition-opacity"
                     >
                       <span className="font-medium text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1.5">
@@ -1317,13 +1321,33 @@ export default function HomeTrackerPage() {
                       </span>
                     </button>
 
+                    {summary.parentsUsedInExpensesTotal > 0 && (
+                      <div className="text-[11px] text-muted-foreground flex justify-between">
+                        <span>Used in Home expenses:</span>
+                        <span className="tabular-nums font-medium text-foreground">
+                          <PrivateValue mask="••••">
+                            {formatCurrency(
+                              summary.parentsUsedInExpensesTotal,
+                              currency,
+                              locale
+                            )}
+                          </PrivateValue>
+                        </span>
+                      </div>
+                    )}
+
                     {summary.familyContributors.length > 0 && (
                       <div className="flex flex-wrap gap-1.5 pt-1 border-t border-emerald-500/20">
                         {summary.familyContributors.map((fc) => (
                           <button
                             key={fc.key}
                             type="button"
-                            onClick={() => setInspectBucketId("parents")}
+                            onClick={() =>
+                              setDrillTarget({
+                                kind: "parents",
+                                contributor: fc.label,
+                              })
+                            }
                             className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 text-[11px] transition-colors"
                           >
                             <span className="font-medium">{fc.label}:</span>
@@ -1626,6 +1650,11 @@ export default function HomeTrackerPage() {
                                     {item.room.label}
                                   </span>
                                 )}
+                                {item.usedParentFund && (
+                                  <span className="text-[10px] rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 font-medium">
+                                    Used {item.usedParentFund}&apos;s funds
+                                  </span>
+                                )}
                                 {item.tx.receipt_url && (
                                   <span className="inline-flex items-center gap-0.5 text-[10px] text-primary">
                                     <Paperclip className="h-3 w-3" /> Bill
@@ -1688,11 +1717,11 @@ export default function HomeTrackerPage() {
         </>
       )}
 
-      {/* Dialog 0: Instant Category Contents Breakdown Modal */}
+      {/* Dialog 0: Instant Category / Couple / Parents / Renovation Breakdown Modal */}
       <HomeBucketDetailDialog
-        open={!!inspectedBucketSummary}
-        onOpenChange={(v) => !v && setInspectBucketId(null)}
-        bucketSummary={inspectedBucketSummary}
+        target={drillTarget}
+        onClose={() => setDrillTarget(null)}
+        summary={summary}
         members={members}
         currency={currency}
         locale={locale}
