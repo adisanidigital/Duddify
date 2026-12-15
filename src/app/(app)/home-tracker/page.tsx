@@ -35,6 +35,9 @@ import { CategoryPie, MonthBars, TrendArea } from "@/components/charts";
 import { TransactionForm } from "@/components/transaction-form";
 import { TransactionDetailDialog } from "@/components/transaction-detail-dialog";
 import { HomeTrackerSettingsBody } from "@/components/home-tracker-settings";
+import { HomeBucketDetailDialog } from "@/components/home-bucket-detail-dialog";
+import { HomeExcelWorkbook } from "@/components/home-excel-workbook";
+import { buildHomeTrackerXlsx } from "@/lib/home-xlsx";
 import { PrivateValue } from "@/components/private-value";
 import {
   PageMotion,
@@ -67,16 +70,19 @@ import {
   Calendar,
   Check,
   Download,
+  FileSpreadsheet,
   HeartHandshake,
   Home,
   KeyRound,
   Landmark,
+  LayoutDashboard,
   LayoutList,
   Paperclip,
   Plus,
   Printer,
   Scale,
   Search,
+  Shield,
   SlidersHorizontal,
   Sparkles,
   Table as TableIcon,
@@ -99,7 +105,8 @@ const QUICK_DATE_PILLS: { id: HomeDatePreset; label: string }[] = [
 const QUICK_ADD_TAGS: { label: string; tag: string; bucketId: string }[] = [
   { label: "Loan / EMI", tag: "Home loan EMI - ", bucketId: "loan" },
   { label: "Down Payment", tag: "Down payment - ", bucketId: "downpayment" },
-  { label: "Legal / Reg.", tag: "Legal & registration - ", bucketId: "legal" },
+  { label: "Registration / Stamp Duty", tag: "Registration & stamp duty - ", bucketId: "registration" },
+  { label: "Legal Fees", tag: "Legal fees - ", bucketId: "legal" },
   { label: "Water", tag: "Water - ", bucketId: "water" },
   { label: "Plumbing", tag: "Plumbing - ", bucketId: "plumbing" },
   { label: "Carpentry", tag: "Carpentry - ", bucketId: "carpentry" },
@@ -138,6 +145,7 @@ export default function HomeTrackerPage() {
   const [ledgerView, setLedgerView] = React.useState<"timeline" | "table">("timeline");
   const [chartTab, setChartTab] = React.useState<"monthly" | "cumulative">("monthly");
   const [showZeroBuckets, setShowZeroBuckets] = React.useState(false);
+  const [trackerMode, setTrackerMode] = React.useState<"visual" | "excel">("visual");
 
   // Modals
   const [settingsOpen, setSettingsOpen] = React.useState(false);
@@ -146,6 +154,7 @@ export default function HomeTrackerPage() {
   const [viewingTxId, setViewingTxId] = React.useState<string | null>(null);
   const [editingTx, setEditingTx] = React.useState<Transaction | null>(null);
   const [taggingItem, setTaggingItem] = React.useState<ClassifiedHomeTx | null>(null);
+  const [inspectBucketId, setInspectBucketId] = React.useState<string | null>(null);
 
   const allBuckets = React.useMemo(() => getAllHomeBuckets(settings), [settings]);
   const activeCatIds = React.useMemo(
@@ -366,6 +375,39 @@ export default function HomeTrackerPage() {
     toast.success(`Exported ${filteredItems.length} Home entries`);
   };
 
+  const downloadXlsx = () => {
+    try {
+      const bytes = buildHomeTrackerXlsx({
+        householdName: hh?.name ?? "Our Home",
+        rangeLabel: resolvedRange.label,
+        currency,
+        summary,
+        members,
+        projectBudget: settings.projectBudget,
+      });
+      const blob = new Blob([bytes as unknown as BlobPart], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `duddify-home-workbook-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success("Downloaded 5-sheet Excel (.xlsx) workbook");
+    } catch (err: any) {
+      toast.error(err?.message ?? "Failed to generate Excel workbook");
+    }
+  };
+
+  const inspectedBucketSummary = React.useMemo(
+    () =>
+      inspectBucketId
+        ? summary.bucketSummaries.find((b) => b.bucket.id === inspectBucketId) ?? null
+        : null,
+    [inspectBucketId, summary.bucketSummaries]
+  );
+
   const visibleBucketSummaries = React.useMemo(
     () =>
       showZeroBuckets
@@ -492,6 +534,14 @@ export default function HomeTrackerPage() {
               >
                 <SlidersHorizontal className="h-4 w-4" /> Filters &amp; Rules
               </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={downloadXlsx}
+                className="border-emerald-600/40 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10"
+              >
+                <FileSpreadsheet className="h-4 w-4" /> Excel (.xlsx)
+              </Button>
               <Button size="sm" variant="outline" onClick={exportCsv}>
                 <Download className="h-4 w-4" /> CSV
               </Button>
@@ -502,6 +552,36 @@ export default function HomeTrackerPage() {
               >
                 <Printer className="h-4 w-4" /> PDF
               </Button>
+            </div>
+
+            {/* Primary View Mode Switcher: Visual Dashboard vs Living Excel Workbook */}
+            <div className="pt-2 flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-xl border bg-background/80 p-1 shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => setTrackerMode("visual")}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all",
+                    trackerMode === "visual"
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <LayoutDashboard className="h-3.5 w-3.5" /> Visual Dashboard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTrackerMode("excel")}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all",
+                    trackerMode === "excel"
+                      ? "bg-emerald-600 text-white shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" /> Living Excel Workbook
+                </button>
+              </div>
             </div>
           </div>
 
@@ -779,50 +859,74 @@ export default function HomeTrackerPage() {
         </CardContent>
       </Card>
 
-      {/* 6 Key Pillar Cards */}
+      {trackerMode === "excel" ? (
+        <HomeExcelWorkbook
+          summary={summary}
+          members={members}
+          currency={currency}
+          locale={locale}
+          onInspectBucket={(id) => setInspectBucketId(id)}
+          onSelectTransaction={(tx) => setViewingTxId(tx.id)}
+          onReassignItem={(it) => setTaggingItem(it)}
+          onDownloadXlsx={downloadXlsx}
+        />
+      ) : (
+        <>
+      {/* 7 Key Pillar Cards (Registration & Legal Separated!) */}
       <StaggerChildren
-        className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 print:grid-cols-3"
+        className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5 print:grid-cols-4"
         delay={0.04}
       >
         <StaggerItem>
           <PillarCard
             label="Down Payment"
             value={summary.downpaymentTotal}
-            sub="Booking & purchase"
+            sub="Tap to view items"
             color="#0ea5e9"
             icon={<KeyRound className="h-4 w-4" />}
             currency={currency}
             locale={locale}
             active={bucketFilter === "downpayment"}
-            onClick={() =>
-              setBucketFilter((cur) => (cur === "downpayment" ? "all" : "downpayment"))
-            }
+            onClick={() => setInspectBucketId("downpayment")}
           />
         </StaggerItem>
         <StaggerItem>
           <PillarCard
             label="Loan & EMI"
             value={summary.loanTotal}
-            sub="EMIs & prepayments"
+            sub="Tap to view items"
             color="#6366f1"
             icon={<Landmark className="h-4 w-4" />}
             currency={currency}
             locale={locale}
             active={bucketFilter === "loan"}
-            onClick={() => setBucketFilter((cur) => (cur === "loan" ? "all" : "loan"))}
+            onClick={() => setInspectBucketId("loan")}
           />
         </StaggerItem>
         <StaggerItem>
           <PillarCard
-            label="Legal & Reg."
-            value={summary.legalTotal}
-            sub="Stamp duty & lawyer"
+            label="Registration"
+            value={summary.registrationTotal}
+            sub="Stamp duty & deed"
             color="#8b5cf6"
+            icon={<Shield className="h-4 w-4" />}
+            currency={currency}
+            locale={locale}
+            active={bucketFilter === "registration"}
+            onClick={() => setInspectBucketId("registration")}
+          />
+        </StaggerItem>
+        <StaggerItem>
+          <PillarCard
+            label="Legal Fees"
+            value={summary.legalTotal}
+            sub="Advocate & notary"
+            color="#a855f7"
             icon={<Scale className="h-4 w-4" />}
             currency={currency}
             locale={locale}
             active={bucketFilter === "legal"}
-            onClick={() => setBucketFilter((cur) => (cur === "legal" ? "all" : "legal"))}
+            onClick={() => setInspectBucketId("legal")}
           />
         </StaggerItem>
         <StaggerItem>
@@ -843,28 +947,26 @@ export default function HomeTrackerPage() {
         </StaggerItem>
         <StaggerItem>
           <PillarCard
-            label="From Family"
+            label="From Parents"
             value={summary.parentsContributionTotal}
             sub={
               summary.familyContributors.length > 0
                 ? summary.familyContributors.map((fc) => fc.label).join(" · ")
-                : "Appayya, Maava, Ajji…"
+                : "Tap to view items"
             }
             color="#10b981"
             icon={<HeartHandshake className="h-4 w-4" />}
             currency={currency}
             locale={locale}
             active={bucketFilter === "parents"}
-            onClick={() =>
-              setBucketFilter((cur) => (cur === "parents" ? "all" : "parents"))
-            }
+            onClick={() => setInspectBucketId("parents")}
           />
         </StaggerItem>
         <StaggerItem>
           <PillarCard
             label="Couple Net"
             value={summary.coupleNetOutOfPocket}
-            sub="Your net out-of-pocket"
+            sub="Your net contribution"
             color="#ec4899"
             icon={<Users className="h-4 w-4" />}
             currency={currency}
@@ -881,9 +983,9 @@ export default function HomeTrackerPage() {
           <CardHeader className="pb-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <CardTitle>Every Home Section</CardTitle>
+                <CardTitle>Every Home Category</CardTitle>
                 <CardDescription>
-                  Derived dynamically from your transaction notes · tap any section to filter
+                  Tap any category to immediately see every transaction &amp; note inside it
                 </CardDescription>
               </div>
               <button
@@ -891,7 +993,7 @@ export default function HomeTrackerPage() {
                 onClick={() => setShowZeroBuckets((v) => !v)}
                 className="text-xs text-primary hover:underline print:hidden"
               >
-                {showZeroBuckets ? "Hide ₹0 sections" : "Show all sections"}
+                {showZeroBuckets ? "Hide ₹0 categories" : "Show all categories"}
               </button>
             </div>
           </CardHeader>
@@ -935,11 +1037,7 @@ export default function HomeTrackerPage() {
                     <button
                       key={bs.bucket.id}
                       type="button"
-                      onClick={() =>
-                        setBucketFilter((cur) =>
-                          cur === bs.bucket.id ? "all" : bs.bucket.id
-                        )
-                      }
+                      onClick={() => setInspectBucketId(bs.bucket.id)}
                       className={cn(
                         "group text-left rounded-xl border p-3 transition-all",
                         isSelected
@@ -1202,9 +1300,7 @@ export default function HomeTrackerPage() {
                   <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-2.5 space-y-2">
                     <button
                       type="button"
-                      onClick={() =>
-                        setBucketFilter((cur) => (cur === "parents" ? "all" : "parents"))
-                      }
+                      onClick={() => setInspectBucketId("parents")}
                       className="w-full text-left flex items-center justify-between text-xs hover:opacity-85 transition-opacity"
                     >
                       <span className="font-medium text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1.5">
@@ -1227,16 +1323,7 @@ export default function HomeTrackerPage() {
                           <button
                             key={fc.key}
                             type="button"
-                            onClick={() => {
-                              setBucketFilter("parents");
-                              if (fc.searchToken) {
-                                setSearch((cur) =>
-                                  cur.toLowerCase() === fc.searchToken
-                                    ? ""
-                                    : fc.searchToken
-                                );
-                              }
-                            }}
+                            onClick={() => setInspectBucketId("parents")}
                             className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 text-[11px] transition-colors"
                           >
                             <span className="font-medium">{fc.label}:</span>
@@ -1598,6 +1685,21 @@ export default function HomeTrackerPage() {
           )}
         </CardContent>
       </Card>
+        </>
+      )}
+
+      {/* Dialog 0: Instant Category Contents Breakdown Modal */}
+      <HomeBucketDetailDialog
+        open={!!inspectedBucketSummary}
+        onOpenChange={(v) => !v && setInspectBucketId(null)}
+        bucketSummary={inspectedBucketSummary}
+        members={members}
+        currency={currency}
+        locale={locale}
+        onSelectTransaction={(tx) => setViewingTxId(tx.id)}
+        onReassignItem={(it) => setTaggingItem(it)}
+        onFilterLedger={(id) => setBucketFilter(id)}
+      />
 
       {/* Dialog 1: Tracker Settings & Custom Rules */}
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>

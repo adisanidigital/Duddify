@@ -81,7 +81,7 @@ export const DEFAULT_HOME_SETTINGS: HomeTrackerSettings = {
     income: true,
     transfer: true,
   },
-  parentContributionMode: "offset",
+  parentContributionMode: "paid_by_parents",
   projectBudget: null,
   bucketBudgets: {},
   customBuckets: [],
@@ -136,6 +136,9 @@ export const BUILTIN_HOME_BUCKETS: HomeBucketDef[] = [
       "margin money",
       "self contribution",
       "own contribution",
+      "couple contribution",
+      "our contribution",
+      "my contribution",
       "sale consideration",
       "seller payment",
       "paid to seller",
@@ -148,7 +151,7 @@ export const BUILTIN_HOME_BUCKETS: HomeBucketDef[] = [
       "property purchase",
       "allotment",
     ],
-    wordTokens: ["token", "booking", "seller", "builder", "tranche"],
+    wordTokens: ["token", "booking", "seller", "builder", "tranche", "broker", "brokerage"],
     stems: ["downpay", "allotment"],
   },
   {
@@ -201,24 +204,25 @@ export const BUILTIN_HOME_BUCKETS: HomeBucketDef[] = [
     stems: ["mortgage", "prepay", "disburse"],
   },
   {
-    id: "legal",
-    label: "Legal, Stamp Duty & Reg.",
-    shortLabel: "Legal & Fees",
+    id: "registration",
+    label: "Registration & Stamp Duty",
+    shortLabel: "Registration",
     phase: "purchase",
     color: "#8b5cf6",
-    icon: "scale",
-    description: "Lawyer fees, stamp duty, registration, sale deed, khata, EC & brokerage",
+    icon: "shield",
+    description: "Property registration, stamp duty, sub-registrar, sale deed, khata, EC & mutation",
     strongPhrases: [
-      "legal fee",
-      "legal fees",
-      "legal charge",
-      "legal opinion",
-      "stamp duty",
+      "property registration",
+      "house registration",
+      "flat registration",
+      "deed registration",
       "sale deed",
-      "sale agreement",
-      "agreement to sell",
       "sub registrar",
       "registrar office",
+      "stamp duty",
+      "e-stamp",
+      "estamp",
+      "stamp paper",
       "khata transfer",
       "e-khata",
       "ekhata",
@@ -226,24 +230,66 @@ export const BUILTIN_HOME_BUCKETS: HomeBucketDef[] = [
       "property tax",
       "society transfer",
       "transfer fee",
-      "document writer",
-      "deed drafting",
+    ],
+    wordTokens: [
+      "registration",
+      "registrar",
+      "stamp",
+      "khata",
+      "ec",
+      "mutation",
+      "franking",
+      "challan",
+      "kaveri",
+      "noc",
+      "rera",
+      "deed",
+    ],
+    stems: ["registr", "stampduty", "encumbran"],
+  },
+  {
+    id: "legal",
+    label: "Legal & Advocate Fees",
+    shortLabel: "Legal Fees",
+    phase: "purchase",
+    color: "#a855f7",
+    icon: "scale",
+    description: "Lawyer / advocate fees, legal opinion, title verification, notary & agreement drafting",
+    strongPhrases: [
+      "legal fee",
+      "legal fees",
+      "legal charge",
+      "legal charges",
+      "legal opinion",
+      "legal verification",
+      "legal scrutiny",
       "title verification",
+      "title search",
+      "advocate fee",
+      "advocate fees",
+      "lawyer fee",
+      "lawyer fees",
+      "deed drafting",
+      "agreement drafting",
+      "sale agreement",
+      "agreement to sell",
+      "notary charges",
+      "document writer",
+      "document verification",
     ],
     wordTokens: [
       "legal",
       "lawyer",
+      "lawyers",
       "advocate",
+      "advocates",
       "notary",
-      "khata",
-      "ec",
-      "noc",
-      "rera",
-      "broker",
-      "deed",
-      "challan",
+      "solicitor",
+      "affidavit",
+      "drafting",
+      "scrutiny",
     ],
-    stems: ["registr", "franking", "mutation", "brokerage", "stamp"],
+    stems: ["advocat", "legalfee"],
   },
   {
     id: "water",
@@ -629,7 +675,7 @@ export const BUILTIN_HOME_BUCKETS: HomeBucketDef[] = [
     label: "Architect, Design & Labour",
     shortLabel: "Design & Labour",
     phase: "renovation",
-    color: "#a855f7",
+    color: "#d946ef",
     icon: "briefcase",
     description: "Architect, interior design, turnkey contractor, site labour, debris & deep clean",
     strongPhrases: [
@@ -759,7 +805,7 @@ export const BUILTIN_HOME_BUCKETS: HomeBucketDef[] = [
     color: "#10b981",
     icon: "heart-handshake",
     description:
-      "Contributions, gifts, or direct payments from Appayya, Maava, Ajji, parents & family",
+      "Only explicit parent/family contributions (Appayya, Maava, Ajji, or 'from parents')",
     strongPhrases: [
       "from appayya",
       "by appayya",
@@ -774,7 +820,6 @@ export const BUILTIN_HOME_BUCKETS: HomeBucketDef[] = [
       "by ajji",
       "ajji contribution",
       "from atthe",
-      "from atte",
       "from parents",
       "by parents",
       "parents contribution",
@@ -784,24 +829,10 @@ export const BUILTIN_HOME_BUCKETS: HomeBucketDef[] = [
       "contributed by parents",
       "parents support",
       "parents paid",
-      "from mom",
-      "from dad",
-      "from father",
-      "from mother",
-      "from appa",
-      "from amma",
-      "from papa",
-      "from mummy",
+      "gift from parents",
       "from in-laws",
       "from inlaws",
       "in-laws contribution",
-      "father in law",
-      "mother in law",
-      "father-in-law",
-      "mother-in-law",
-      "family contribution",
-      "family support",
-      "gift from parents",
     ],
     wordTokens: [
       "appayya",
@@ -825,34 +856,8 @@ export const BUILTIN_HOME_BUCKETS: HomeBucketDef[] = [
       "aaji",
       "ajjis",
       "ajjina",
-      "ajja",
-      "aaja",
-      "thatha",
-      "taatha",
-      "atthe",
-      "atte",
-      "athey",
-      "avva",
-      "awwa",
-      "doddappa",
-      "doddamma",
-      "chikkappa",
-      "chikkamma",
-      "parents",
-      "parent",
-      "mom",
-      "dad",
-      "mother",
-      "father",
-      "amma",
-      "appa",
-      "papa",
-      "mummy",
-      "fil",
-      "mil",
-      "sasur",
     ],
-    stems: ["appayya", "apayya", "appaya", "appaiah", "maava", "in-law", "inlaw"],
+    stems: [],
   },
   {
     id: "other",
@@ -1041,24 +1046,32 @@ export interface ClassifiedHomeTx {
   fromCrossScan: boolean;
 }
 
+const ROOM_OWNERSHIP_NOISE_RE =
+  /\b(parents?|appayya|apayya|appaya|maava|mava|ajji|aji|atthe|atte|amma|appa|mom|dad|in-?laws?)'?s?\s+(room|bedroom|bath|bathroom|washroom|toilet|wardrobe|cupboard|cot|bed|curtains?|ac|fan|lights?|paint|painting|tiles?)\b/gi;
+const COUPLE_SELF_CONTRIB_RE =
+  /\b(couple|self|own|our|my|husband|wife|partner)\s+(contribution|funding|share|money)\b/i;
+
 export function detectFamilyContributor(note: string | null | undefined): string | null {
   if (!note) return null;
-  if (/\b(appayya|apayya|appaya|apaya|appaiah|apaiah|appaiya|appayyas|appayyana)\b/i.test(note)) {
+  if (COUPLE_SELF_CONTRIB_RE.test(note)) return null;
+  const cleaned = note.replace(ROOM_OWNERSHIP_NOISE_RE, " ");
+  if (/\b(appayya|apayya|appaya|apaya|appaiah|apaiah|appaiya|appayyas|appayyana)\b/i.test(cleaned)) {
     return "Appayya";
   }
-  if (/\b(maava|mava|mawa|mavaa|maavas|mavas|maavana)\b/i.test(note)) {
+  if (/\b(maava|mava|mawa|mavaa|maavas|mavas|maavana)\b/i.test(cleaned)) {
     return "Maava";
   }
-  if (/\b(ajji|aji|aaji|ajjis|ajjina)\b/i.test(note)) {
+  if (/\b(ajji|aji|aaji|ajjis|ajjina)\b/i.test(cleaned)) {
     return "Ajji";
   }
-  if (/\b(atthe|atte|athey)\b/i.test(note)) {
+  if (/\b(from\s+atthe|by\s+atthe|atthe\s+contribution)\b/i.test(cleaned)) {
     return "Atthe";
   }
-  if (/\b(ajja|aaja|thatha|taatha)\b/i.test(note)) {
-    return "Ajja";
-  }
-  if (/\b(amma|appa|avva|mom|dad|mother|father|papa|mummy|parents?|in-?laws?)\b/i.test(note)) {
+  if (
+    /\b(from\s+parents|by\s+parents|parents'?\s+contribution|parent\s+contribution|contribution\s+from\s+parents|contributed\s+by\s+parents|parents\s+paid|gift\s+from\s+parents|from\s+in-?laws|in-?laws\s+contribution)\b/i.test(
+      cleaned
+    )
+  ) {
     return "Parents";
   }
   return null;
@@ -1150,18 +1163,26 @@ export function classifySingleHomeTx(
   }
 
   // 4. Score against all buckets (excluding "other")
+  // For "parents", strip room mentions like "parents room wardrobe" so room renovations
+  // are never mistaken for financial contributions from parents.
+  const lowerWithoutRoomNoise = lowerNote.replace(ROOM_OWNERSHIP_NOISE_RE, " ");
+  const isExplicitCoupleContribution = COUPLE_SELF_CONTRIB_RE.test(lowerNote);
+
   let bestBucket: HomeBucketDef | null = null;
   let bestScore = 0;
   let bestKeyword: string | null = null;
 
   for (const b of buckets) {
     if (b.id === "other") continue;
+    if (b.id === "parents" && isExplicitCoupleContribution) continue;
+
+    const targetText = b.id === "parents" ? lowerWithoutRoomNoise : lowerNote;
     let score = 0;
     let matchedKw: string | null = null;
 
     for (const phrase of b.strongPhrases) {
       if (!phrase) continue;
-      if (lowerNote.includes(phrase)) {
+      if (targetText.includes(phrase)) {
         const pts = 14 + Math.min(8, phrase.length / 3);
         score += pts;
         if (!matchedKw) matchedKw = phrase;
@@ -1171,7 +1192,7 @@ export function classifySingleHomeTx(
     for (const tok of b.wordTokens) {
       if (!tok) continue;
       const re = new RegExp(`\\b${escapeRegex(tok)}\\b`, "i");
-      if (re.test(lowerNote)) {
+      if (re.test(targetText)) {
         score += 8;
         if (!matchedKw) matchedKw = tok;
       }
@@ -1179,7 +1200,7 @@ export function classifySingleHomeTx(
 
     for (const stem of b.stems) {
       if (!stem) continue;
-      if (lowerNote.includes(stem)) {
+      if (targetText.includes(stem)) {
         score += 6;
         if (!matchedKw) matchedKw = stem;
       }
@@ -1188,11 +1209,9 @@ export function classifySingleHomeTx(
     // Custom buckets get a slight tie-breaker boost when matched
     if (b.isCustom && score > 0) score += 3;
 
-    // Strongly prioritise family/parent contributions whenever kinship words
-    // (like appayya, maava, ajji, parents, amma, appa) appear in the note,
-    // even if the note also mentions what the money went towards (e.g. "loan appayya").
+    // Explicit kinship contributors (appayya, maava, ajji, "from parents") win ties cleanly
     if (b.id === "parents" && score > 0) {
-      score += 20;
+      score += 18;
     }
 
     if (score > bestScore) {
@@ -1206,13 +1225,14 @@ export function classifySingleHomeTx(
     return { bucket: bestBucket, reason: bestKeyword ? `Matched "${bestKeyword}"` : null };
   }
 
-  // 5. Category-level hints (if user also tracks e.g. "Rent / EMI" or an Income category)
+  // 5. Category-level hints ONLY for explicit EMI/Loan/Registration categories.
+  // NEVER fall back income/transfer entries to "parents" — couple contributions must stay couple contributions!
   const catName = (category?.name ?? "").toLowerCase();
   if (catName.includes("emi") || catName.includes("loan")) {
     return { bucket: byId.get("loan") ?? fallback, reason: `Category: ${category?.name}` };
   }
-  if (tx.type === "income" || tx.type === "transfer") {
-    return { bucket: byId.get("parents") ?? fallback, reason: "Home inflow / contribution" };
+  if (isExplicitCoupleContribution) {
+    return { bucket: byId.get("downpayment") ?? fallback, reason: "Couple contribution" };
   }
 
   return { bucket: fallback, reason: null };
@@ -1320,17 +1340,30 @@ export interface HomeAnalyticsSummary {
   downpaymentTotal: number;
   /** Loan & EMI bucket total */
   loanTotal: number;
-  /** Legal & Registration bucket total */
+  /** Registration & Stamp Duty bucket total (separated from Legal!) */
+  registrationTotal: number;
+  /** Legal & Advocate Fees bucket total (separated from Registration!) */
   legalTotal: number;
-  /** Parents & Family Contributions total */
+  /** Parents & Family Contributions total (strictly Appayya, Maava, Ajji & explicit parent entries) */
   parentsContributionTotal: number;
-  /** Net paid out-of-pocket by the couple after accounting for parent contributions */
+  /** Net paid out-of-pocket by the couple */
   coupleNetOutOfPocket: number;
   /** Gross sum of every tracked entry */
   grossDocumentedTotal: number;
   firstDate: string | null;
   latestDate: string | null;
   bucketSummaries: BucketSummary[];
+  /** Month keys in chronological order ("YYYY-MM") + short labels + per-bucket-per-month matrix */
+  monthlyMatrix: {
+    months: { key: string; label: string; total: number }[];
+    rows: {
+      bucket: HomeBucketDef;
+      byMonth: Record<string, number>;
+      total: number;
+      count: number;
+      pct: number;
+    }[];
+  };
   roomSummaries: { room: RoomDef; total: number; count: number }[];
   memberBreakdown: {
     id: string;
@@ -1372,6 +1405,9 @@ export function computeHomeAnalytics(
   let purchasePhaseTotal = 0;
   let renovationPhaseTotal = 0;
   let parentsContributionTotal = 0;
+  let parentOutflowTotal = 0;
+  let parentInflowTotal = 0;
+  let coupleInflowTotal = 0;
   let grossDocumentedTotal = 0;
 
   let firstDate: string | null = null;
@@ -1391,11 +1427,16 @@ export function computeHomeAnalytics(
     list.push(item);
     byBucket.set(item.bucket.id, list);
 
-    if (item.bucket.phase === "contribution" || item.bucket.id === "parents") {
+    const isParentItem =
+      item.bucket.phase === "contribution" || item.bucket.id === "parents";
+
+    if (isParentItem) {
       parentsContributionTotal += amt;
+      if (item.tx.type === "income") parentInflowTotal += amt;
+      else parentOutflowTotal += amt;
     } else if (item.tx.type === "income") {
-      // Any other home inflow counts towards contributions/inflows rather than spend
-      parentsContributionTotal += amt;
+      // Couple's own income/funding logged under Home — NEVER count as Parents' Contribution!
+      coupleInflowTotal += amt;
     } else if (item.bucket.phase === "purchase") {
       purchasePhaseTotal += amt;
     } else {
@@ -1403,28 +1444,25 @@ export function computeHomeAnalytics(
     }
   }
 
-  // Respect parentContributionMode
-  let totalProjectSpend = purchasePhaseTotal + renovationPhaseTotal;
-  let coupleNetOutOfPocket = totalProjectSpend;
+  // Exact, zero-double-subtraction project & couple math:
+  // nonParentOutflow = purchasePhaseTotal + renovationPhaseTotal (paid by the couple)
+  const nonParentOutflow = purchasePhaseTotal + renovationPhaseTotal;
+  let totalProjectSpend = nonParentOutflow + parentOutflowTotal;
+  let coupleNetOutOfPocket = Math.max(0, nonParentOutflow - parentInflowTotal);
 
-  if (settings.parentContributionMode === "offset") {
-    // Parents' contribution entries are funding towards the project; deduct from couple's net out-of-pocket
-    coupleNetOutOfPocket = Math.max(0, totalProjectSpend - parentsContributionTotal);
-  } else if (settings.parentContributionMode === "paid_by_parents") {
-    // Parents directly paid for additional house expenses beyond purchase+renovation rows
-    // (only add expense-type parent items into project cost; income-type are inflows)
-    const parentExpensePaid = (byBucket.get("parents") ?? [])
-      .filter((x) => x.tx.type !== "income")
-      .reduce((s, x) => s + Number(x.tx.amount), 0);
-    totalProjectSpend += parentExpensePaid;
-    coupleNetOutOfPocket = Math.max(0, totalProjectSpend - parentsContributionTotal);
-  } else {
-    // "regular": everything included in spend, no offset subtraction
-    const parentExpensePaid = (byBucket.get("parents") ?? [])
-      .filter((x) => x.tx.type !== "income")
-      .reduce((s, x) => s + Number(x.tx.amount), 0);
-    totalProjectSpend += parentExpensePaid;
+  if (settings.parentContributionMode === "offset" && parentOutflowTotal > 0 && parentInflowTotal === 0) {
+    // Only if user explicitly chose "offset" because they logged a parent inflow as an expense row
+    totalProjectSpend = nonParentOutflow;
+    coupleNetOutOfPocket = Math.max(0, nonParentOutflow - parentOutflowTotal);
+  } else if (settings.parentContributionMode === "regular") {
+    totalProjectSpend = nonParentOutflow + parentOutflowTotal;
     coupleNetOutOfPocket = totalProjectSpend;
+  }
+
+  // Edge case: if all Home entries so far are logged as income rows (funding pool)
+  if (totalProjectSpend === 0 && (coupleInflowTotal > 0 || parentsContributionTotal > 0)) {
+    totalProjectSpend = coupleInflowTotal + parentsContributionTotal;
+    coupleNetOutOfPocket = coupleInflowTotal;
   }
 
   const denominator = Math.max(1, totalProjectSpend || grossDocumentedTotal);
@@ -1436,6 +1474,10 @@ export function computeHomeAnalytics(
       );
       const total = bItems.reduce((s, x) => s + Number(x.tx.amount), 0);
       const budget = settings.bucketBudgets[bucket.id] ?? null;
+      const minAmt = bItems.length
+        ? Math.min(...bItems.map((x) => Number(x.tx.amount)))
+        : 0;
+      void minAmt;
       return {
         bucket,
         total,
@@ -1453,7 +1495,46 @@ export function computeHomeAnalytics(
 
   const downpaymentTotal = sumOfBucket("downpayment");
   const loanTotal = sumOfBucket("loan");
+  const registrationTotal = sumOfBucket("registration");
   const legalTotal = sumOfBucket("legal");
+
+  // Category × Month cross-tab matrix (for Living Excel Workbook & .xlsx export)
+  const allMonthKeysSet = new Set<string>();
+  for (const item of items) {
+    allMonthKeysSet.add(monthKey(new Date(item.tx.occurred_on)));
+  }
+  const orderedMonthKeys = [...allMonthKeysSet].sort((a, b) => a.localeCompare(b));
+  const monthTotalsByKey: Record<string, number> = {};
+  for (const mk of orderedMonthKeys) monthTotalsByKey[mk] = 0;
+
+  const matrixRows = bucketSummaries
+    .filter((bs) => bs.count > 0 || bs.budget)
+    .map((bs) => {
+      const byMonth: Record<string, number> = {};
+      for (const mk of orderedMonthKeys) byMonth[mk] = 0;
+      for (const item of bs.items) {
+        const mk = monthKey(new Date(item.tx.occurred_on));
+        const amt = Number(item.tx.amount);
+        byMonth[mk] = (byMonth[mk] ?? 0) + amt;
+        monthTotalsByKey[mk] = (monthTotalsByKey[mk] ?? 0) + amt;
+      }
+      return {
+        bucket: bs.bucket,
+        byMonth,
+        total: bs.total,
+        count: bs.count,
+        pct: bs.pctOfProject,
+      };
+    });
+
+  const monthlyMatrix = {
+    months: orderedMonthKeys.map((mk) => ({
+      key: mk,
+      label: formatShortMonthKey(mk),
+      total: monthTotalsByKey[mk] ?? 0,
+    })),
+    rows: matrixRows,
+  };
 
   // Room breakdown
   const roomMap = new Map<string, { room: RoomDef; total: number; count: number }>();
@@ -1466,7 +1547,7 @@ export function computeHomeAnalytics(
   }
   const roomSummaries = [...roomMap.values()].sort((a, b) => b.total - a.total);
 
-  // Member breakdown (for couple's direct expenses/investments)
+  // Member breakdown (couple's direct contributions — excludes Parents' Contribution items!)
   const memberMap = new Map<string, { id: string; name: string; total: number; count: number }>();
   for (const m of members) {
     memberMap.set(m.id, {
@@ -1478,13 +1559,14 @@ export function computeHomeAnalytics(
   }
   let memberSum = 0;
   for (const item of items) {
-    if (item.tx.type === "income") continue;
     if (
       settings.parentContributionMode !== "regular" &&
-      item.bucket.phase === "contribution"
+      (item.bucket.phase === "contribution" || item.bucket.id === "parents")
     ) {
       continue;
     }
+    // Skip couple income rows only if non-income expense rows exist (to avoid double counting)
+    if (item.tx.type === "income" && nonParentOutflow > 0) continue;
     const key = item.tx.paid_by ?? item.tx.user_id;
     let row = memberMap.get(key);
     if (!row) {
@@ -1661,6 +1743,7 @@ export function computeHomeAnalytics(
     renovationPhaseTotal,
     downpaymentTotal,
     loanTotal,
+    registrationTotal,
     legalTotal,
     parentsContributionTotal,
     coupleNetOutOfPocket,
@@ -1668,6 +1751,7 @@ export function computeHomeAnalytics(
     firstDate,
     latestDate,
     bucketSummaries,
+    monthlyMatrix,
     roomSummaries,
     memberBreakdown,
     familyContributors,
@@ -1686,7 +1770,7 @@ function formatShortMonthKey(mk: string) {
 
 /* ---------- Persistent Settings Context (per household, SSR-safe) ---------- */
 
-const storageKey = (householdId: string) => `duddify.home-tracker.v1.${householdId}`;
+const storageKey = (householdId: string) => `duddify.home-tracker.v2.${householdId}`;
 
 function loadSettings(householdId: string | null | undefined): HomeTrackerSettings {
   if (!householdId || typeof window === "undefined") return DEFAULT_HOME_SETTINGS;
