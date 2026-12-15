@@ -37,6 +37,15 @@ export interface CustomKeywordRule {
   bucketId: string;
 }
 
+export interface PlannedScopeItem {
+  id: string;
+  title: string;
+  estimatedAmount: number;
+  room?: string;
+  vendor?: string;
+  done?: boolean;
+}
+
 export type HomeDatePreset =
   | "all"
   | "this-month"
@@ -63,6 +72,8 @@ export interface HomeTrackerSettings {
   customBuckets: CustomHomeBucket[];
   customRules: CustomKeywordRule[];
   txOverrides: Record<string, string>;
+  plannedItems: Record<string, PlannedScopeItem[]>;
+  preferredView: "visual" | "excel";
   showOnOverview: boolean;
   pinToMobileNav: boolean;
 }
@@ -87,6 +98,8 @@ export const DEFAULT_HOME_SETTINGS: HomeTrackerSettings = {
   customBuckets: [],
   customRules: [],
   txOverrides: {},
+  plannedItems: {},
+  preferredView: "excel",
   showOnOverview: true,
   pinToMobileNav: false,
 };
@@ -118,13 +131,20 @@ export const PHASE_META: Record<
 export const BUILTIN_HOME_BUCKETS: HomeBucketDef[] = [
   {
     id: "downpayment",
-    label: "Down Payment & Purchase",
-    shortLabel: "Down Payment",
+    label: "Initial Down Payment (Prev Owner / Seller)",
+    shortLabel: "Initial Down Payment",
     phase: "purchase",
     color: "#0ea5e9",
     icon: "key-round",
-    description: "Booking token, down payment, margin money, builder or seller payments",
+    description: "Initial down payment / token / advance to previous owner, seller, or builder",
     strongPhrases: [
+      "prev owner",
+      "previous owner",
+      "paid to owner",
+      "owner payment",
+      "initial downpayment",
+      "initial down payment",
+      "initial payment",
       "down payment",
       "downpayment",
       "down-payment",
@@ -161,7 +181,7 @@ export const BUILTIN_HOME_BUCKETS: HomeBucketDef[] = [
     phase: "purchase",
     color: "#6366f1",
     icon: "landmark",
-    description: "Monthly EMIs, home loan prepayments, principal, interest & bank fees",
+    description: "Loan downpayment, monthly EMIs, prepayments, principal, interest & bank fees",
     strongPhrases: [
       "home loan",
       "house loan",
@@ -183,7 +203,6 @@ export const BUILTIN_HOME_BUCKETS: HomeBucketDef[] = [
       "loan processing",
       "modt",
       "cersai",
-      "bank valuation",
       "loan insurance",
       "lic hfl",
       "bajaj housing",
@@ -207,6 +226,30 @@ export const BUILTIN_HOME_BUCKETS: HomeBucketDef[] = [
       "principal",
     ],
     stems: ["mortgage", "prepay", "disburse"],
+  },
+  {
+    id: "valuation",
+    label: "Property Valuation & Verification",
+    shortLabel: "Valuation",
+    phase: "purchase",
+    color: "#0284c7",
+    icon: "star",
+    description: "Bank property valuation, technical verification & valuer charges",
+    strongPhrases: [
+      "property valuation",
+      "bank valuation",
+      "house valuation",
+      "flat valuation",
+      "valuation fee",
+      "valuation fees",
+      "valuation charge",
+      "valuation report",
+      "technical valuation",
+      "technical verification",
+      "site valuation",
+    ],
+    wordTokens: ["valuation", "valuer", "valuers"],
+    stems: ["valuat"],
   },
   {
     id: "registration",
@@ -530,8 +573,8 @@ export const BUILTIN_HOME_BUCKETS: HomeBucketDef[] = [
   },
   {
     id: "civil",
-    label: "Civil, Tiles & Flooring",
-    shortLabel: "Civil & Tiles",
+    label: "Tiles, Flooring & Civil",
+    shortLabel: "Tiles & Civil",
     phase: "renovation",
     color: "#f97316",
     icon: "hard-hat",
@@ -1096,6 +1139,25 @@ export function detectFamilyContributor(note: string | null | undefined): string
  * This allows a user to tag a transaction in Supabase `note` so both partners'
  * phones classify it identically in real time without altering the schema!
  */
+const LEGACY_BUCKET_TAG_ALIASES: Record<string, string> = {
+  "down payment": "downpayment",
+  "down payment & purchase": "downpayment",
+  "initial down payment": "downpayment",
+  "civil & tiles": "civil",
+  "tiles & civil": "civil",
+  "tiles": "civil",
+  "civil, tiles & flooring": "civil",
+  "legal & fees": "legal",
+  "legal & reg.": "legal",
+  "valuation": "valuation",
+  "property valuation": "valuation",
+  "paint & ceiling": "painting",
+  "grill & glass": "fabrication",
+  "grill & windows": "fabrication",
+  "electrician": "electrical",
+  "general home": "other",
+};
+
 export function parseNoteBracketTag(
   note: string | null | undefined,
   buckets: HomeBucketDef[]
@@ -1105,9 +1167,11 @@ export function parseNoteBracketTag(
   if (!matches) return null;
   for (const raw of matches) {
     const clean = raw.slice(1, -1).trim().toLowerCase();
+    const aliasId = LEGACY_BUCKET_TAG_ALIASES[clean];
     const found = buckets.find(
       (b) =>
         b.id.toLowerCase() === clean ||
+        b.id === aliasId ||
         b.label.toLowerCase() === clean ||
         b.shortLabel.toLowerCase() === clean
     );
@@ -1122,7 +1186,7 @@ export function applyNoteBracketTag(
   bucket: HomeBucketDef,
   allBuckets: HomeBucketDef[]
 ): string {
-  const knownTags = new Set<string>();
+  const knownTags = new Set<string>(Object.keys(LEGACY_BUCKET_TAG_ALIASES));
   for (const b of allBuckets) {
     knownTags.add(b.id.toLowerCase());
     knownTags.add(b.label.toLowerCase());
@@ -1379,10 +1443,12 @@ export interface HomeAnalyticsSummary {
   purchasePhaseTotal: number;
   /** Renovation & Setup works */
   renovationPhaseTotal: number;
-  /** Down payment bucket total */
+  /** Initial down payment / prev owner bucket total */
   downpaymentTotal: number;
   /** Loan & EMI bucket total */
   loanTotal: number;
+  /** Property Valuation bucket total */
+  valuationTotal: number;
   /** Registration & Stamp Duty bucket total (separated from Legal!) */
   registrationTotal: number;
   /** Legal & Advocate Fees bucket total (separated from Registration!) */
@@ -1573,6 +1639,7 @@ export function computeHomeAnalytics(
 
   const downpaymentTotal = sumOfBucket("downpayment");
   const loanTotal = sumOfBucket("loan");
+  const valuationTotal = sumOfBucket("valuation");
   const registrationTotal = sumOfBucket("registration");
   const legalTotal = sumOfBucket("legal");
 
@@ -1821,6 +1888,7 @@ export function computeHomeAnalytics(
     renovationPhaseTotal,
     downpaymentTotal,
     loanTotal,
+    valuationTotal,
     registrationTotal,
     legalTotal,
     parentsContributionTotal,
@@ -1871,6 +1939,8 @@ function loadSettings(householdId: string | null | undefined): HomeTrackerSettin
       customBuckets: Array.isArray(parsed.customBuckets) ? parsed.customBuckets : [],
       customRules: Array.isArray(parsed.customRules) ? parsed.customRules : [],
       txOverrides: parsed.txOverrides ?? {},
+      plannedItems: parsed.plannedItems ?? {},
+      preferredView: parsed.preferredView ?? "excel",
       includedCategoryIds: Array.isArray(parsed.includedCategoryIds)
         ? parsed.includedCategoryIds
         : [],

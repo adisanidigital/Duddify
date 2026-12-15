@@ -106,15 +106,16 @@ const QUICK_DATE_PILLS: { id: HomeDatePreset; label: string }[] = [
 ];
 
 const QUICK_ADD_TAGS: { label: string; tag: string; bucketId: string }[] = [
+  { label: "Initial Down Payment (Prev Owner)", tag: "[Initial Down Payment] Paid to prev owner - ", bucketId: "downpayment" },
   { label: "Loan / EMI", tag: "Home loan EMI - ", bucketId: "loan" },
-  { label: "Down Payment", tag: "Down payment - ", bucketId: "downpayment" },
   { label: "Registration / Stamp Duty", tag: "Registration & stamp duty - ", bucketId: "registration" },
   { label: "Legal Fees", tag: "Legal fees - ", bucketId: "legal" },
-  { label: "Water", tag: "Water - ", bucketId: "water" },
-  { label: "Plumbing", tag: "Plumbing - ", bucketId: "plumbing" },
+  { label: "Valuation", tag: "Property valuation - ", bucketId: "valuation" },
   { label: "Carpentry", tag: "Carpentry - ", bucketId: "carpentry" },
+  { label: "Tiles / Civil", tag: "Tiles & civil - ", bucketId: "civil" },
+  { label: "Plumbing", tag: "Plumbing - ", bucketId: "plumbing" },
   { label: "Electrical", tag: "Electrical - ", bucketId: "electrical" },
-  { label: "Civil / Tiles", tag: "Civil & tiles - ", bucketId: "civil" },
+  { label: "Water", tag: "Water - ", bucketId: "water" },
   { label: "Painting / POP", tag: "Painting - ", bucketId: "painting" },
   { label: "Grill / Windows", tag: "Grill & windows - ", bucketId: "fabrication" },
   { label: "Appliances / Decor", tag: "Appliances - ", bucketId: "appliances" },
@@ -148,7 +149,13 @@ export default function HomeTrackerPage() {
   const [ledgerView, setLedgerView] = React.useState<"timeline" | "table">("timeline");
   const [chartTab, setChartTab] = React.useState<"monthly" | "cumulative">("monthly");
   const [showZeroBuckets, setShowZeroBuckets] = React.useState(false);
-  const [trackerMode, setTrackerMode] = React.useState<"visual" | "excel">("visual");
+  const [trackerMode, setTrackerMode] = React.useState<"visual" | "excel">("excel");
+
+  React.useEffect(() => {
+    if (settings.preferredView) {
+      setTrackerMode(settings.preferredView);
+    }
+  }, [settings.preferredView]);
 
   // Modals
   const [settingsOpen, setSettingsOpen] = React.useState(false);
@@ -387,6 +394,7 @@ export default function HomeTrackerPage() {
         summary,
         members,
         projectBudget: settings.projectBudget,
+        settings,
       });
       const blob = new Blob([bytes as unknown as BlobPart], {
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -397,7 +405,7 @@ export default function HomeTrackerPage() {
       a.download = `duddify-home-workbook-${new Date().toISOString().slice(0, 10)}.xlsx`;
       a.click();
       URL.revokeObjectURL(url);
-      toast.success("Downloaded 5-sheet Excel (.xlsx) workbook");
+      toast.success("Downloaded multi-tab Excel (.xlsx) workbook with charts");
     } catch (err: any) {
       toast.error(err?.message ?? "Failed to generate Excel workbook");
     }
@@ -429,7 +437,12 @@ export default function HomeTrackerPage() {
   const noHomeCatConfigured = !catsLoading && activeCategories.length === 0;
 
   return (
-    <PageMotion className="container max-w-6xl py-4 md:py-8 space-y-5 print:space-y-4">
+    <PageMotion
+      className={cn(
+        "container py-4 md:py-8 space-y-5 print:space-y-4 transition-all",
+        trackerMode === "excel" ? "max-w-[1440px]" : "max-w-6xl"
+      )}
+    >
       {/* Print-only cover header */}
       <div
         className="print-only"
@@ -551,24 +564,15 @@ export default function HomeTrackerPage() {
               </Button>
             </div>
 
-            {/* Primary View Mode Switcher: Visual Dashboard vs Living Excel Workbook */}
+            {/* Primary View Mode Switcher: Living Excel Workbook vs Visual Dashboard */}
             <div className="pt-2 flex flex-wrap items-center gap-2">
               <div className="inline-flex rounded-xl border bg-background/80 p-1 shadow-sm">
                 <button
                   type="button"
-                  onClick={() => setTrackerMode("visual")}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all",
-                    trackerMode === "visual"
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <LayoutDashboard className="h-3.5 w-3.5" /> Visual Dashboard
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTrackerMode("excel")}
+                  onClick={() => {
+                    setTrackerMode("excel");
+                    updateSettings({ preferredView: "excel" });
+                  }}
                   className={cn(
                     "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all",
                     trackerMode === "excel"
@@ -577,6 +581,21 @@ export default function HomeTrackerPage() {
                   )}
                 >
                   <FileSpreadsheet className="h-3.5 w-3.5" /> Living Excel Workbook
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTrackerMode("visual");
+                    updateSettings({ preferredView: "visual" });
+                  }}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all",
+                    trackerMode === "visual"
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <LayoutDashboard className="h-3.5 w-3.5" /> Visual Dashboard
                 </button>
               </div>
             </div>
@@ -860,11 +879,11 @@ export default function HomeTrackerPage() {
         <HomeExcelWorkbook
           summary={summary}
           members={members}
+          primaryHomeCategory={primaryHomeCategory}
           currency={currency}
           locale={locale}
           onDrill={(t) => setDrillTarget(t)}
           onSelectTransaction={(tx) => setViewingTxId(tx.id)}
-          onReassignItem={(it) => setTaggingItem(it)}
           onDownloadXlsx={downloadXlsx}
         />
       ) : (
