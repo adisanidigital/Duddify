@@ -179,6 +179,11 @@ export function buildChatContext({
     lines.push(`Couple Net Out-of-Pocket: ${fmt(homeSummary.coupleNetOutOfPocket)}`);
     if (homeSummary.parentsContributionTotal > 0) {
       lines.push(`Parents & Family Contributions: ${fmt(homeSummary.parentsContributionTotal)}`);
+      if (includeNotes && homeSummary.familyContributors.length > 0) {
+        for (const fc of homeSummary.familyContributors) {
+          lines.push(`    - ${fc.label}: ${fmt(fc.total)} (${fc.count} entries)`);
+        }
+      }
     }
     for (const bs of homeSummary.bucketSummaries) {
       if (bs.total <= 0) continue;

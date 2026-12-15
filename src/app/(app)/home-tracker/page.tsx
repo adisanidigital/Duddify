@@ -211,7 +211,9 @@ export default function HomeTrackerPage() {
           memberById.get(item.tx.paid_by ?? item.tx.user_id)?.display_name ?? "";
         const hay = `${item.tx.note ?? ""} ${item.bucket.label} ${item.bucket.shortLabel} ${
           item.category?.name ?? ""
-        } ${item.room?.label ?? ""} ${payerName} ${item.tx.amount}`.toLowerCase();
+        } ${item.room?.label ?? ""} ${item.familyContributor ?? ""} ${payerName} ${
+          item.tx.amount
+        }`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -841,9 +843,13 @@ export default function HomeTrackerPage() {
         </StaggerItem>
         <StaggerItem>
           <PillarCard
-            label="From Parents"
+            label="From Family"
             value={summary.parentsContributionTotal}
-            sub="Family contributions"
+            sub={
+              summary.familyContributors.length > 0
+                ? summary.familyContributors.map((fc) => fc.label).join(" · ")
+                : "Appayya, Maava, Ajji…"
+            }
             color="#10b981"
             icon={<HeartHandshake className="h-4 w-4" />}
             currency={currency}
@@ -1193,14 +1199,14 @@ export default function HomeTrackerPage() {
                 })}
 
                 {summary.parentsContributionTotal > 0 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setBucketFilter((cur) => (cur === "parents" ? "all" : "parents"))
-                    }
-                    className="w-full text-left rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-2.5 transition-colors hover:bg-emerald-500/10"
-                  >
-                    <div className="flex items-center justify-between text-xs">
+                  <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-2.5 space-y-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBucketFilter((cur) => (cur === "parents" ? "all" : "parents"))
+                      }
+                      className="w-full text-left flex items-center justify-between text-xs hover:opacity-85 transition-opacity"
+                    >
                       <span className="font-medium text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1.5">
                         <HeartHandshake className="h-3.5 w-3.5" /> Parents &amp; Family
                       </span>
@@ -1213,8 +1219,38 @@ export default function HomeTrackerPage() {
                           )}
                         </PrivateValue>
                       </span>
-                    </div>
-                  </button>
+                    </button>
+
+                    {summary.familyContributors.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1 border-t border-emerald-500/20">
+                        {summary.familyContributors.map((fc) => (
+                          <button
+                            key={fc.key}
+                            type="button"
+                            onClick={() => {
+                              setBucketFilter("parents");
+                              if (fc.searchToken) {
+                                setSearch((cur) =>
+                                  cur.toLowerCase() === fc.searchToken
+                                    ? ""
+                                    : fc.searchToken
+                                );
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 text-[11px] transition-colors"
+                          >
+                            <span className="font-medium">{fc.label}:</span>
+                            <span className="tabular-nums">
+                              <PrivateValue mask="•••">
+                                {formatCurrency(fc.total, currency, locale)}
+                              </PrivateValue>
+                            </span>
+                            <span className="opacity-70">({fc.count})</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 )}
               </CardContent>
             </Card>

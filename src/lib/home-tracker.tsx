@@ -758,8 +758,23 @@ export const BUILTIN_HOME_BUCKETS: HomeBucketDef[] = [
     phase: "contribution",
     color: "#10b981",
     icon: "heart-handshake",
-    description: "Contributions, gifts, or direct payments from parents & in-laws",
+    description:
+      "Contributions, gifts, or direct payments from Appayya, Maava, Ajji, parents & family",
     strongPhrases: [
+      "from appayya",
+      "by appayya",
+      "appayya contribution",
+      "from maava",
+      "by maava",
+      "maava contribution",
+      "from mava",
+      "by mava",
+      "mava contribution",
+      "from ajji",
+      "by ajji",
+      "ajji contribution",
+      "from atthe",
+      "from atte",
       "from parents",
       "by parents",
       "parents contribution",
@@ -789,6 +804,40 @@ export const BUILTIN_HOME_BUCKETS: HomeBucketDef[] = [
       "gift from parents",
     ],
     wordTokens: [
+      "appayya",
+      "apayya",
+      "appaya",
+      "apaya",
+      "appaiah",
+      "apaiah",
+      "appaiya",
+      "appayyas",
+      "appayyana",
+      "maava",
+      "mava",
+      "mawa",
+      "mavaa",
+      "maavas",
+      "mavas",
+      "maavana",
+      "ajji",
+      "aji",
+      "aaji",
+      "ajjis",
+      "ajjina",
+      "ajja",
+      "aaja",
+      "thatha",
+      "taatha",
+      "atthe",
+      "atte",
+      "athey",
+      "avva",
+      "awwa",
+      "doddappa",
+      "doddamma",
+      "chikkappa",
+      "chikkamma",
       "parents",
       "parent",
       "mom",
@@ -803,7 +852,7 @@ export const BUILTIN_HOME_BUCKETS: HomeBucketDef[] = [
       "mil",
       "sasur",
     ],
-    stems: ["in-law", "inlaw"],
+    stems: ["appayya", "apayya", "appaya", "appaiah", "maava", "in-law", "inlaw"],
   },
   {
     id: "other",
@@ -987,8 +1036,32 @@ export interface ClassifiedHomeTx {
   bucket: HomeBucketDef;
   matchedReason: string | null;
   room: RoomDef | null;
+  familyContributor: string | null;
   /** True if included via cross-category parent/note scan rather than primary Home category */
   fromCrossScan: boolean;
+}
+
+export function detectFamilyContributor(note: string | null | undefined): string | null {
+  if (!note) return null;
+  if (/\b(appayya|apayya|appaya|apaya|appaiah|apaiah|appaiya|appayyas|appayyana)\b/i.test(note)) {
+    return "Appayya";
+  }
+  if (/\b(maava|mava|mawa|mavaa|maavas|mavas|maavana)\b/i.test(note)) {
+    return "Maava";
+  }
+  if (/\b(ajji|aji|aaji|ajjis|ajjina)\b/i.test(note)) {
+    return "Ajji";
+  }
+  if (/\b(atthe|atte|athey)\b/i.test(note)) {
+    return "Atthe";
+  }
+  if (/\b(ajja|aaja|thatha|taatha)\b/i.test(note)) {
+    return "Ajja";
+  }
+  if (/\b(amma|appa|avva|mom|dad|mother|father|papa|mummy|parents?|in-?laws?)\b/i.test(note)) {
+    return "Parents";
+  }
+  return null;
 }
 
 /**
@@ -1115,9 +1188,11 @@ export function classifySingleHomeTx(
     // Custom buckets get a slight tie-breaker boost when matched
     if (b.isCustom && score > 0) score += 3;
 
-    // If tx is an income/transfer, strongly boost "parents" when family/contribution words appear
-    if ((tx.type === "income" || tx.type === "transfer") && b.id === "parents" && score > 0) {
-      score += 10;
+    // Strongly prioritise family/parent contributions whenever kinship words
+    // (like appayya, maava, ajji, parents, amma, appa) appear in the note,
+    // even if the note also mentions what the money went towards (e.g. "loan appayya").
+    if (b.id === "parents" && score > 0) {
+      score += 20;
     }
 
     if (score > bestScore) {
@@ -1147,7 +1222,9 @@ export function classifySingleHomeTx(
 
 const HOME_ANCHOR_RE = /\b(home|house|flat|apartment|villa|renovation|interiors?|property)\b/i;
 const PARENT_ANCHOR_RE =
-  /\b(parents?|mom|dad|mother|father|amma|appa|papa|mummy|in-?laws?|family contribution|gift from)\b/i;
+  /\b(appayya|apayya|appaya|apaya|appaiah|apaiah|appaiya|maava|mava|mawa|mavaa|ajji|aji|aaji|ajja|atthe|atte|avva|parents?|mom|dad|mother|father|amma|appa|papa|mummy|in-?laws?|family contribution|gift from)\b/i;
+const DIRECT_KINSHIP_INFLOW_RE =
+  /\b(appayya|apayya|appaya|apaya|appaiah|apaiah|appaiya|maava|mava|mawa|mavaa|ajji|aji|aaji)\b/i;
 const STRONG_CROSS_RE =
   /\b(home loan|house loan|down\s?payment|stamp duty|sale deed|griha\s?pravesh|gruhapravesam|modular kitchen|borewell)\b/i;
 
@@ -1178,11 +1255,12 @@ export function selectAndClassifyHomeTransactions(
       if (!note) continue;
 
       // Auto-detect parent contributions logged under Income/Transfer/Gifts mentioning home/house
+      // OR explicitly mentioning Appayya / Maava / Ajji on an Income/Transfer entry
       const isParentHomeInflow =
         settings.autoDetectParentInflows &&
         (tx.type === "income" || tx.type === "transfer") &&
-        HOME_ANCHOR_RE.test(note) &&
-        PARENT_ANCHOR_RE.test(note);
+        ((HOME_ANCHOR_RE.test(note) && PARENT_ANCHOR_RE.test(note)) ||
+          DIRECT_KINSHIP_INFLOW_RE.test(note));
 
       // Optional broader cross-category note scan
       const isCrossNoteMatch =
@@ -1196,6 +1274,7 @@ export function selectAndClassifyHomeTransactions(
     const cat = catById.get(tx.category_id);
     const { bucket, reason } = classifySingleHomeTx(tx, cat, buckets, settings);
     const room = detectRoom(tx.note);
+    const familyContributor = detectFamilyContributor(tx.note);
 
     out.push({
       tx,
@@ -1203,6 +1282,7 @@ export function selectAndClassifyHomeTransactions(
       bucket,
       matchedReason: reason,
       room,
+      familyContributor,
       fromCrossScan,
     });
   }
@@ -1258,6 +1338,13 @@ export interface HomeAnalyticsSummary {
     total: number;
     count: number;
     pct: number;
+  }[];
+  familyContributors: {
+    key: string;
+    label: string;
+    searchToken: string;
+    total: number;
+    count: number;
   }[];
   monthlySeries: {
     rows: Record<string, string | number>[];
@@ -1496,6 +1583,77 @@ export function computeHomeAnalytics(
     b.tx.occurred_on.localeCompare(a.tx.occurred_on)
   );
 
+  // Per-contributor breakdown inside Parents & Family Contributions
+  const FAMILY_GROUPS: { key: string; label: string; searchToken: string; re: RegExp }[] = [
+    {
+      key: "appayya",
+      label: "Appayya",
+      searchToken: "appayya",
+      re: /\b(appayya|apayya|appaya|apaya|appaiah|apaiah|appaiya|appayyas|appayyana)\b/i,
+    },
+    {
+      key: "maava",
+      label: "Maava",
+      searchToken: "maava",
+      re: /\b(maava|mava|mawa|mavaa|maavas|mavas|maavana)\b/i,
+    },
+    {
+      key: "ajji",
+      label: "Ajji",
+      searchToken: "ajji",
+      re: /\b(ajji|aji|aaji|ajjis|ajjina)\b/i,
+    },
+    {
+      key: "atthe",
+      label: "Atthe",
+      searchToken: "atthe",
+      re: /\b(atthe|atte|athey)\b/i,
+    },
+    {
+      key: "amma-appa",
+      label: "Amma / Appa / Parents",
+      searchToken: "parents",
+      re: /\b(amma|appa|avva|mom|dad|mother|father|papa|mummy|parents?|in-?laws?)\b/i,
+    },
+  ];
+  const contribMap = new Map<
+    string,
+    { key: string; label: string; searchToken: string; total: number; count: number }
+  >();
+  for (const item of byBucket.get("parents") ?? []) {
+    const note = item.tx.note ?? "";
+    const amt = Number(item.tx.amount);
+    let matchedAny = false;
+    for (const fg of FAMILY_GROUPS) {
+      if (fg.re.test(note)) {
+        const cur = contribMap.get(fg.key) ?? {
+          key: fg.key,
+          label: fg.label,
+          searchToken: fg.searchToken,
+          total: 0,
+          count: 0,
+        };
+        cur.total += amt;
+        cur.count += 1;
+        contribMap.set(fg.key, cur);
+        matchedAny = true;
+      }
+    }
+    if (!matchedAny) {
+      const cur = contribMap.get("family-other") ?? {
+        key: "family-other",
+        label: "Family",
+        searchToken: "",
+        total: 0,
+        count: 0,
+      };
+      cur.total += amt;
+      cur.count += 1;
+      contribMap.set("family-other", cur);
+    }
+  }
+  const familyContributors = [...contribMap.values()].sort((a, b) => b.total - a.total);
+
   return {
     items,
     totalProjectSpend,
@@ -1512,6 +1670,7 @@ export function computeHomeAnalytics(
     bucketSummaries,
     roomSummaries,
     memberBreakdown,
+    familyContributors,
     monthlySeries: { rows, series, cumulative },
     frequentNoteTerms,
     uncategorizedItems,
