@@ -15,11 +15,20 @@ import { ReceiptUpload } from "@/components/receipt-upload";
 import { cn, isoDate } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
-import { Mic, Sparkles, X } from "lucide-react";
+import { Check, Home, Mic, Plus, Sparkles, X } from "lucide-react";
 import type { Category, Transaction, TxType } from "@/lib/types";
-import { useCategories, useTransactions } from "@/lib/hooks/use-data";
+import { useAllTransactions, useCategories, useTransactions } from "@/lib/hooks/use-data";
 import { useHousehold, useHouseholdMembers, useSession } from "@/lib/hooks/use-household";
 import { suggestCategory } from "@/lib/insights";
+import {
+  applyNoteBracketTag,
+  classifySingleHomeTx,
+  getActiveHomeCategoryIds,
+  getAllHomeBuckets,
+  parseNoteBracketTag,
+  stripNoteBracketTag,
+  useHomeTrackerSettings,
+} from "@/lib/home-tracker";
 
 const TYPES: { id: TxType; label: string }[] = [
   { id: "expense", label: "Expense" },
@@ -54,6 +63,22 @@ export function TransactionForm({
     []
   );
   const { data: historyTxs = [] } = useTransactions({ from: yearStart });
+  const { data: allTxs = [] } = useAllTransactions();
+  const { settings: homeSettings, updateSettings: updateHomeSettings } =
+    useHomeTrackerSettings();
+
+  const homeBuckets = React.useMemo(
+    () => getAllHomeBuckets(homeSettings, allTxs),
+    [homeSettings, allTxs]
+  );
+  const selectableHomeBuckets = React.useMemo(
+    () => homeBuckets.filter((b) => b.id !== "parents" && b.id !== "other"),
+    [homeBuckets]
+  );
+  const activeHomeCatIds = React.useMemo(
+    () => getActiveHomeCategoryIds(categories, homeSettings),
+    [categories, homeSettings]
+  );
 
   const [type, setType] = React.useState<TxType>((initial?.type as TxType) ?? "expense");
   const [amount, setAmount] = React.useState<string>(
@@ -61,10 +86,89 @@ export function TransactionForm({
   );
   const [categoryId, setCategoryId] = React.useState<string>(initial?.category_id ?? "");
   const [date, setDate] = React.useState<string>(initial?.occurred_on ?? isoDate(new Date()));
-  const [note, setNote] = React.useState<string>(initial?.note ?? "");
+  const [note, setNote] = React.useState<string>(() =>
+    initial?.note ? stripNoteBracketTag(initial.note, getAllHomeBuckets(homeSettings)) : ""
+  );
+  const [homeSubcatId, setHomeSubcatId] = React.useState<string>(() => {
+    const tagged = parseNoteBracketTag(initial?.note, getAllHomeBuckets(homeSettings));
+    return tagged?.id ?? "";
+  });
+  const [creatingSubcat, setCreatingSubcat] = React.useState(false);
+  const [newSubcatName, setNewSubcatName] = React.useState("");
   const [paidBy, setPaidBy] = React.useState<string>(initial?.paid_by ?? session?.id ?? "");
   const [receiptUrl, setReceiptUrl] = React.useState<string | null>(initial?.receipt_url ?? null);
   const [saving, setSaving] = React.useState(false);
+
+  const isHomeExpenseCategory =
+    type === "expense" && Boolean(categoryId) && activeHomeCatIds.has(categoryId);
+
+  // Live preview of which Home sub-category the note would auto-match if none explicitly tapped
+  const autoDetectedHomeBucket = React.useMemo(() => {
+    if (!isHomeExpenseCategory || homeSubcatId || !note.trim()) return null;
+    const cat = categories.find((c) => c.id === categoryId);
+    const fakeTx: Transaction = {
+      id: "__preview__",
+      household_id: "",
+      user_id: "",
+      paid_by: null,
+      category_id: categoryId,
+      type: "expense",
+      amount: 0,
+      occurred_on: date,
+      note,
+      receipt_url: null,
+      recurring_id: null,
+      created_at: "",
+    };
+    const res = classifySingleHomeTx(fakeTx, cat, homeBuckets, homeSettings);
+    return res.bucket.id !== "other" ? res.bucket : null;
+  }, [isHomeExpenseCategory, homeSubcatId, note, categories, categoryId, date, homeBuckets, homeSettings]);
+
+  const handleCreateCustomSubcat = () => {
+    const clean = newSubcatName.trim();
+    if (!clean) return toast.error("Enter a sub-category name");
+    const existing = homeBuckets.find(
+      (b) =>
+        b.label.toLowerCase() === clean.toLowerCase() ||
+        b.shortLabel.toLowerCase() === clean.toLowerCase()
+    );
+    if (existing) {
+      setHomeSubcatId(existing.id);
+      setNewSubcatName("");
+      setCreatingSubcat(false);
+      return;
+    }
+    const palette = ["#0ea5e9", "#8b5cf6", "#ec4899", "#14b8a6", "#f97316", "#eab308", "#10b981"];
+    const id =
+      "custom-" +
+      clean
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 20) +
+      "-" +
+      Date.now().toString(36).slice(-3);
+    const color = palette[homeSettings.customBuckets.length % palette.length];
+    updateHomeSettings((prev) => ({
+      ...prev,
+      customBuckets: [
+        ...prev.customBuckets,
+        {
+          id,
+          label: clean,
+          shortLabel: clean,
+          phase: "renovation",
+          color,
+          icon: "sparkles",
+          keywords: [clean.toLowerCase()],
+        },
+      ],
+    }));
+    setHomeSubcatId(id);
+    setNewSubcatName("");
+    setCreatingSubcat(false);
+    toast.success(`Created "${clean}" Home sub-category`);
+  };
 
   React.useEffect(() => {
     if (!paidBy && session?.id) setPaidBy(session.id);
@@ -384,6 +488,14 @@ export function TransactionForm({
     if (!session) return toast.error("Not signed in");
 
     setSaving(true);
+    let finalNote = note.trim();
+    if (isHomeExpenseCategory && homeSubcatId) {
+      const chosenBucket = homeBuckets.find((b) => b.id === homeSubcatId);
+      if (chosenBucket) {
+        finalNote = applyNoteBracketTag(finalNote, chosenBucket, homeBuckets);
+      }
+    }
+
     const payload = {
       household_id: household.id,
       user_id: session.id,
@@ -391,7 +503,7 @@ export function TransactionForm({
       type,
       amount: value,
       occurred_on: date,
-      note: note || null,
+      note: finalNote || null,
       paid_by: paidBy || session.id,
       receipt_url: receiptUrl,
     };
@@ -405,6 +517,7 @@ export function TransactionForm({
     toast.success(initial?.id ? "Updated" : "Saved");
     setAmount("");
     setNote("");
+    setHomeSubcatId("");
     setReceiptUrl(null);
     qc.invalidateQueries({ queryKey: ["transactions"] });
     if (onSaved) onSaved();
@@ -612,6 +725,112 @@ export function TransactionForm({
           )}
         </AnimatePresence>
       </div>
+
+      {/* Home Sub-category Picker (shown automatically whenever Home expense category is selected!) */}
+      {isHomeExpenseCategory && (
+        <div className="rounded-xl border border-primary/25 bg-primary/[0.03] p-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <Label className="text-xs uppercase tracking-wider text-foreground font-semibold flex items-center gap-1.5">
+              <Home className="h-3.5 w-3.5 text-primary" />
+              Home Sub-category (Auto-syncs to Tracker &amp; Excel Tab)
+            </Label>
+            {homeSubcatId ? (
+              <button
+                type="button"
+                onClick={() => setHomeSubcatId("")}
+                className="text-[11px] text-muted-foreground hover:text-foreground"
+              >
+                Clear selection
+              </button>
+            ) : autoDetectedHomeBucket ? (
+              <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                Auto-matched from note: {autoDetectedHomeBucket.shortLabel}
+              </span>
+            ) : (
+              <span className="text-[11px] text-muted-foreground">
+                Tap a sub-category or create new
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {selectableHomeBuckets.map((b) => {
+              const active = homeSubcatId === b.id;
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() =>
+                    setHomeSubcatId((cur) => (cur === b.id ? "" : b.id))
+                  }
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-all",
+                    active
+                      ? "border-primary bg-primary text-primary-foreground font-medium shadow-sm"
+                      : "border-border bg-background hover:bg-accent text-foreground"
+                  )}
+                >
+                  <CategoryIcon
+                    name={b.icon}
+                    color={active ? "#ffffff" : b.color}
+                    size={12}
+                  />
+                  {b.shortLabel}
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => setCreatingSubcat((v) => !v)}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full border border-dashed px-2.5 py-1 text-xs transition-colors",
+                creatingSubcat
+                  ? "border-primary text-primary bg-primary/10 font-medium"
+                  : "border-primary/50 text-primary hover:bg-primary/5"
+              )}
+            >
+              <Plus className="h-3 w-3" /> New sub-category
+            </button>
+          </div>
+
+          {creatingSubcat && (
+            <div className="flex items-center gap-2 pt-1">
+              <Input
+                value={newSubcatName}
+                onChange={(e) => setNewSubcatName(e.target.value)}
+                placeholder="New sub-category name (e.g. Solar, Pooja Room, Landscaping…)"
+                className="h-8 text-xs bg-background"
+                autoFocus
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleCreateCustomSubcat();
+                  }
+                  if (e.key === "Escape") setCreatingSubcat(false);
+                }}
+              />
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 text-xs shrink-0"
+                onClick={handleCreateCustomSubcat}
+              >
+                <Check className="h-3.5 w-3.5" /> Create
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-8 px-2 text-xs shrink-0"
+                onClick={() => setCreatingSubcat(false)}
+              >
+                Cancel
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Details */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

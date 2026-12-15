@@ -149,13 +149,7 @@ export default function HomeTrackerPage() {
   const [ledgerView, setLedgerView] = React.useState<"timeline" | "table">("timeline");
   const [chartTab, setChartTab] = React.useState<"monthly" | "cumulative">("monthly");
   const [showZeroBuckets, setShowZeroBuckets] = React.useState(false);
-  const [trackerMode, setTrackerMode] = React.useState<"visual" | "excel">("excel");
-
-  React.useEffect(() => {
-    if (settings.preferredView) {
-      setTrackerMode(settings.preferredView);
-    }
-  }, [settings.preferredView]);
+  const [trackerMode, setTrackerMode] = React.useState<"visual" | "excel">("visual");
 
   // Modals
   const [settingsOpen, setSettingsOpen] = React.useState(false);
@@ -166,7 +160,10 @@ export default function HomeTrackerPage() {
   const [taggingItem, setTaggingItem] = React.useState<ClassifiedHomeTx | null>(null);
   const [drillTarget, setDrillTarget] = React.useState<DrilldownTarget>(null);
 
-  const allBuckets = React.useMemo(() => getAllHomeBuckets(settings), [settings]);
+  const allBuckets = React.useMemo(
+    () => getAllHomeBuckets(settings, allTxs),
+    [settings, allTxs]
+  );
   const activeCatIds = React.useMemo(
     () => getActiveHomeCategoryIds(categories, settings),
     [categories, settings]
@@ -564,24 +561,9 @@ export default function HomeTrackerPage() {
               </Button>
             </div>
 
-            {/* Primary View Mode Switcher: Living Excel Workbook vs Visual Dashboard */}
+            {/* Primary View Mode Switcher: Visual Dashboard first, Live Category Sheets second */}
             <div className="pt-2 flex flex-wrap items-center gap-2">
               <div className="inline-flex rounded-xl border bg-background/80 p-1 shadow-sm">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTrackerMode("excel");
-                    updateSettings({ preferredView: "excel" });
-                  }}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all",
-                    trackerMode === "excel"
-                      ? "bg-emerald-600 text-white shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <FileSpreadsheet className="h-3.5 w-3.5" /> Living Excel Workbook
-                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -596,6 +578,21 @@ export default function HomeTrackerPage() {
                   )}
                 >
                   <LayoutDashboard className="h-3.5 w-3.5" /> Visual Dashboard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTrackerMode("excel");
+                    updateSettings({ preferredView: "excel" });
+                  }}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all",
+                    trackerMode === "excel"
+                      ? "bg-emerald-600 text-white shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" /> Live Category Sheets
                 </button>
               </div>
             </div>

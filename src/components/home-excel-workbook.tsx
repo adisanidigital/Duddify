@@ -15,13 +15,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CategoryIcon } from "@/components/category-icon";
-import { CategoryPie, MonthBars, TrendArea } from "@/components/charts";
+import { CategoryPie } from "@/components/charts";
 import { PrivateValue } from "@/components/private-value";
 import type { DrilldownTarget } from "@/components/home-bucket-detail-dialog";
 import {
   applyNoteBracketTag,
-  getAllHomeBuckets,
   ROOM_DEFS,
+  stripNoteBracketTag,
   useHomeTrackerSettings,
   type BucketSummary,
   type ClassifiedHomeTx,
@@ -32,7 +32,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { useHousehold, useSession } from "@/lib/hooks/use-household";
 import type { Category, Profile, Transaction } from "@/lib/types";
-import { cn, formatCompact, formatCurrency, isoDate, pct } from "@/lib/utils";
+import { cn, formatCompact, formatCurrency, isoDate } from "@/lib/utils";
 import {
   ArrowRight,
   ArrowUpDown,
@@ -42,8 +42,8 @@ import {
   ClipboardList,
   Eye,
   FileSpreadsheet,
-  Grid3X3,
   Landmark,
+  ListOrdered,
   Paperclip,
   Pencil,
   Plus,
@@ -109,7 +109,7 @@ export function HomeExcelWorkbook({
   const [editingBudgetKey, setEditingBudgetKey] = React.useState<string | null>(null);
   const [budgetDraft, setBudgetDraft] = React.useState("");
 
-  // Inline transaction quick-add state (works inside Purchase sheet & every Category sheet!)
+  // Inline transaction quick-add state
   const [quickDate, setQuickDate] = React.useState(() => isoDate(new Date()));
   const [quickHead, setQuickHead] = React.useState<string>("downpayment");
   const [quickNote, setQuickNote] = React.useState("");
@@ -137,7 +137,7 @@ export function HomeExcelWorkbook({
   const [ledgerSearch, setLedgerSearch] = React.useState("");
   const [ledgerSort, setLedgerSort] = React.useState<
     "date-asc" | "date-desc" | "amt-desc"
-  >("date-asc");
+  >("date-desc");
 
   React.useEffect(() => {
     if (!quickPaidBy && (session?.id || members[0]?.id)) {
@@ -145,7 +145,10 @@ export function HomeExcelWorkbook({
     }
   }, [session?.id, members, quickPaidBy]);
 
-  const allBuckets = React.useMemo(() => getAllHomeBuckets(settings), [settings]);
+  const allBuckets = React.useMemo(
+    () => summary.bucketSummaries.map((bs) => bs.bucket),
+    [summary.bucketSummaries]
+  );
   const bucketById = React.useMemo(
     () => new Map(allBuckets.map((b) => [b.id, b] as const)),
     [allBuckets]
@@ -166,19 +169,10 @@ export function HomeExcelWorkbook({
 
   const acquisitionSummaries = React.useMemo(
     () =>
-      ACQUISITION_BUCKET_IDS.map(
-        (id) =>
-          summaryById.get(id) ?? {
-            bucket: bucketById.get(id)!,
-            total: 0,
-            count: 0,
-            pctOfProject: 0,
-            budget: settings.bucketBudgets[id] ?? null,
-            latestDate: null,
-            items: [],
-          }
-      ).filter((x) => Boolean(x.bucket)),
-    [summaryById, bucketById, settings.bucketBudgets]
+      ACQUISITION_BUCKET_IDS.map((id) => summaryById.get(id)).filter(
+        (x): x is BucketSummary => Boolean(x)
+      ),
+    [summaryById]
   );
 
   const acquisitionTotal = React.useMemo(
@@ -190,21 +184,28 @@ export function HomeExcelWorkbook({
     [acquisitionSummaries]
   );
 
-  // Individual trade tabs: fixed renovation tabs + any custom buckets + `other` if non-empty
+  // Individual trade tabs: fixed renovation tabs + any custom sub-categories + `other` if non-empty
   const tradeTabs = React.useMemo(() => {
     const out: BucketSummary[] = [];
+    const seen = new Set<string>(ACQUISITION_BUCKET_IDS);
+    seen.add("parents");
+
     for (const id of TRADE_TAB_ORDER) {
       const bs = summaryById.get(id);
-      if (bs) out.push(bs);
+      if (bs) {
+        out.push(bs);
+        seen.add(id);
+      }
     }
-    for (const cb of settings.customBuckets) {
-      const bs = summaryById.get(cb.id);
-      if (bs) out.push(bs);
+    for (const bs of summary.bucketSummaries) {
+      if (seen.has(bs.bucket.id) || bs.bucket.id === "other") continue;
+      out.push(bs);
+      seen.add(bs.bucket.id);
     }
     const otherBs = summaryById.get("other");
     if (otherBs && otherBs.count > 0) out.push(otherBs);
     return out;
-  }, [summaryById, settings.customBuckets]);
+  }, [summaryById, summary.bucketSummaries]);
 
   // Save inline budget
   const saveBudget = (key: string) => {
@@ -224,7 +225,7 @@ export function HomeExcelWorkbook({
     toast.success(num > 0 ? "Budget saved" : "Budget cleared");
   };
 
-  // Live Inline Add Row directly to Supabase under `Home` with `[ShortLabel]` tag!
+  // Live Inline Add Row directly to Supabase under `Home` with `[ShortLabel]` tag
   const handleQuickAddRow = async (targetBucketId: string) => {
     const amt = parseFloat(quickAmount.replace(/[^\d.]/g, ""));
     if (!amt || amt <= 0) return toast.error("Enter a valid amount");
@@ -267,28 +268,23 @@ export function HomeExcelWorkbook({
     toast.success(`Added to ${targetBucket.shortLabel}`);
   };
 
-  // Start inline editing an existing row
   const startEditRow = (item: ClassifiedHomeTx) => {
     setEditingTxId(item.tx.id);
     setEditDate(item.tx.occurred_on);
-    setEditNote(item.tx.note ?? "");
+    setEditNote(stripNoteBracketTag(item.tx.note, allBuckets));
     setEditPaidBy(item.tx.paid_by ?? item.tx.user_id);
     setEditAmount(String(item.tx.amount));
     setEditBucketId(item.bucket.id);
   };
 
-  // Save inline edited row (updates Supabase live + syncs section `[Tag]`!)
   const saveEditedRow = async (item: ClassifiedHomeTx) => {
     const amt = parseFloat(editAmount.replace(/[^\d.]/g, ""));
     if (!amt || amt <= 0) return toast.error("Enter a valid amount");
     const chosenBucket = bucketById.get(editBucketId) ?? item.bucket;
 
     let finalNote = editNote.trim();
-    if (chosenBucket.id !== item.bucket.id || item.bucket.id !== "parents") {
-      // If user changed the tab/category (or edited inside a tab), stamp `[ShortLabel]` cleanly
-      if (chosenBucket.id !== item.bucket.id) {
-        finalNote = applyNoteBracketTag(finalNote, chosenBucket, allBuckets);
-      }
+    if (chosenBucket.id !== "parents") {
+      finalNote = applyNoteBracketTag(finalNote, chosenBucket, allBuckets);
     }
 
     setSavingEdit(true);
@@ -311,10 +307,9 @@ export function HomeExcelWorkbook({
     if (error) return toast.error(error.message);
     setEditingTxId(null);
     qc.invalidateQueries({ queryKey: ["transactions"] });
-    toast.success("Row updated live");
+    toast.success("Expense updated");
   };
 
-  // Quick Move Row to another tab (stamps `[Tag]` in Supabase so both phones stay in sync!)
   const moveRowToBucket = async (item: ClassifiedHomeTx, nextBucketId: string) => {
     const nextBucket = bucketById.get(nextBucketId);
     if (!nextBucket || nextBucket.id === item.bucket.id) return;
@@ -338,7 +333,7 @@ export function HomeExcelWorkbook({
     }
   };
 
-  // Planned scope checklist helpers per sheet
+  // Planned scope checklist helpers
   const addPlannedItem = (bucketId: string) => {
     const title = planTitle.trim();
     if (!title) return toast.error("Enter what work/item needs to be covered");
@@ -392,42 +387,35 @@ export function HomeExcelWorkbook({
     if (p.estimatedAmount > 0) setQuickAmount(String(p.estimatedAmount));
     if (acqSet.has(bucketId)) setQuickHead(bucketId);
     togglePlannedDone(bucketId, p.id);
-    toast.message("Pre-filled in the Add Paid Row bar — review & click Add Row");
+    toast.message("Pre-filled in the Add Expense form below — review & click Add");
   };
 
-  // Overview charts data
-  const overviewChartRows = React.useMemo(() => {
-    const rows: { id: string; tabId: string; name: string; total: number; count: number; color: string }[] = [
-      {
-        id: "acquisition",
-        tabId: "acquisition",
-        name: "Purchase & Loan",
-        total: acquisitionTotal,
-        count: acquisitionCount,
-        color: "#6366f1",
-      },
-      ...tradeTabs.map((bs) => ({
-        id: bs.bucket.id,
-        tabId: bs.bucket.id,
-        name: bs.bucket.shortLabel,
-        total: bs.total,
-        count: bs.count,
-        color: bs.bucket.color,
-      })),
-    ];
-    return rows.filter((r) => r.total > 0).sort((a, b) => b.total - a.total);
-  }, [acquisitionTotal, acquisitionCount, tradeTabs]);
+  // Active non-zero categories sorted biggest to smallest (0% categories excluded!)
+  const activeSpendRanking = React.useMemo(() => {
+    return summary.bucketSummaries
+      .filter((b) => b.total > 0 && b.bucket.id !== "parents")
+      .map((b) => ({
+        id: b.bucket.id,
+        tabId: acqSet.has(b.bucket.id) ? "acquisition" : b.bucket.id,
+        name: b.bucket.shortLabel,
+        total: b.total,
+        count: b.count,
+        pctShare: summary.totalProjectSpend
+          ? Math.round((b.total / summary.totalProjectSpend) * 1000) / 10
+          : 0,
+        color: b.bucket.color,
+      }))
+      .sort((a, b) => b.total - a.total);
+  }, [summary.bucketSummaries, summary.totalProjectSpend, acqSet]);
 
   const pieData = React.useMemo(
     () =>
-      summary.bucketSummaries
-        .filter((b) => b.total > 0 && b.bucket.id !== "parents")
-        .map((b) => ({
-          name: b.bucket.shortLabel,
-          value: b.total,
-          color: b.bucket.color,
-        })),
-    [summary.bucketSummaries]
+      activeSpendRanking.map((r) => ({
+        name: r.name,
+        value: r.total,
+        color: r.color,
+      })),
+    [activeSpendRanking]
   );
 
   // Master chronological rows
@@ -443,15 +431,9 @@ export function HomeExcelWorkbook({
     const asc = [...expenseOnlyItems].sort((a, b) =>
       a.tx.occurred_on.localeCompare(b.tx.occurred_on)
     );
-    let run = 0;
-    const withRun = asc.map((item, idx) => {
-      run += Number(item.tx.amount);
-      return { item, seq: idx + 1, runningTotal: run };
-    });
-
     const q = ledgerSearch.trim().toLowerCase();
     const filtered = q
-      ? withRun.filter(({ item }) => {
+      ? asc.filter((item) => {
           const payer =
             memberById.get(item.tx.paid_by ?? item.tx.user_id)?.display_name ?? "";
           const hay = `${item.tx.occurred_on} ${item.bucket.label} ${
@@ -459,12 +441,12 @@ export function HomeExcelWorkbook({
           } ${payer} ${item.room?.label ?? ""} ${item.tx.amount}`.toLowerCase();
           return hay.includes(q);
         })
-      : withRun;
+      : asc;
 
     if (ledgerSort === "date-desc") return [...filtered].reverse();
     if (ledgerSort === "amt-desc") {
       return [...filtered].sort(
-        (a, b) => Number(b.item.tx.amount) - Number(a.item.tx.amount)
+        (a, b) => Number(b.tx.amount) - Number(a.tx.amount)
       );
     }
     return filtered;
@@ -473,110 +455,60 @@ export function HomeExcelWorkbook({
   const activeTradeSummary = summaryById.get(activeSheet) ?? null;
 
   return (
-    <div className="rounded-2xl border border-slate-300/80 dark:border-slate-700/80 bg-card shadow-md overflow-hidden">
-      {/* Top Excel Workbook Title & Toolbar Ribbon */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b bg-gradient-to-r from-emerald-950/90 via-teal-950/85 to-slate-900 text-white">
+    <div className="rounded-2xl border bg-card shadow-sm overflow-hidden">
+      {/* Clean Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 md:px-6 py-4 border-b bg-muted/30">
         <div className="flex items-center gap-3">
-          <div className="h-9 w-9 rounded-lg bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 grid place-items-center shrink-0">
+          <div className="h-10 w-10 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 grid place-items-center shrink-0">
             <FileSpreadsheet className="h-5 w-5" />
           </div>
           <div>
-            <div className="text-sm font-semibold tracking-tight flex flex-wrap items-center gap-2">
-              <span>{hh?.name ?? "Our Home"} — Master Renovation &amp; Purchase Workbook</span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/15 border border-emerald-400/30 text-emerald-300 px-2 py-0.5 text-[10px] font-medium">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                LIVE CLOUD SYNC
+            <div className="text-base font-semibold tracking-tight flex flex-wrap items-center gap-2">
+              <span>{hh?.name ?? "Our Home"} — Live Category Sheets</span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 px-2.5 py-0.5 text-[11px] font-medium">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                Live Sync
               </span>
             </div>
-            <div className="text-[11px] text-slate-300/85">
-              Multi-Sheet Cost Control · Every edit or row added here syncs live across both phones &amp; exports to Excel (.xlsx)
-            </div>
+            <p className="text-xs text-muted-foreground">
+              Dedicated tabs for Purchase &amp; Loan, Carpentry, Tiles, Plumbing, Electrical &amp; more — every edit syncs live across both phones.
+            </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            onClick={onDownloadXlsx}
-            className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold shadow-sm"
-          >
-            <FileSpreadsheet className="h-4 w-4" /> Export Multi-Tab .xlsx
-          </Button>
-        </div>
+        <Button
+          size="sm"
+          onClick={onDownloadXlsx}
+          className="bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
+        >
+          <FileSpreadsheet className="h-4 w-4" /> Download Excel (.xlsx)
+        </Button>
       </div>
 
-      {/* Excel Formula / Reference Strip */}
-      <div className="flex items-center gap-2 px-3 py-1.5 border-b bg-slate-100/90 dark:bg-slate-900/70 text-[11px] font-mono text-muted-foreground overflow-x-auto no-scrollbar">
-        <span className="rounded border bg-background px-2 py-0.5 text-foreground font-semibold shrink-0">
-          {activeSheet === "overview"
-            ? "A1 · OVERVIEW"
-            : activeSheet === "acquisition"
-            ? "B1 · PURCHASE_LOAN_LEGAL"
-            : activeSheet === "funding"
-            ? "C1 · FUNDING_SPLIT"
-            : activeSheet === "master"
-            ? "D1 · MASTER_LEDGER"
-            : `TAB · ${activeSheet.toUpperCase()}`}
-        </span>
-        <span className="italic text-emerald-700 dark:text-emerald-400 font-semibold shrink-0">
-          fx
-        </span>
-        <span className="truncate text-foreground/85">
-          {activeSheet === "overview" &&
-            `=SUM(Purchase_Loan_Legal, Carpentry, Tiles_Civil, Plumbing, Electrical, ...) → ${formatCurrency(
-              summary.totalProjectSpend,
-              currency,
-              locale
-            )}`}
-          {activeSheet === "acquisition" &&
-            `=SUM(Initial_DownPayment, Loan_EMI, Registration, Legal_Fees, Valuation) → ${formatCurrency(
-              acquisitionTotal,
-              currency,
-              locale
-            )}`}
-          {activeTradeSummary &&
-            `=SUM(${activeTradeSummary.bucket.shortLabel}!F2:F${
-              activeTradeSummary.count + 1
-            }) → ${formatCurrency(activeTradeSummary.total, currency, locale)} (${
-              activeTradeSummary.count
-            } rows)`}
-          {activeSheet === "funding" &&
-            `=COUPLE(${formatCurrency(
-              summary.coupleNetOutOfPocket,
-              currency,
-              locale
-            )}) + PARENTS_SALARY_INFLOW(${formatCurrency(
-              summary.parentsContributionTotal,
-              currency,
-              locale
-            )})`}
-          {activeSheet === "master" &&
-            `=COUNTA(Master!A2:A${expenseOnlyItems.length + 1}) → ${
-              expenseOnlyItems.length
-            } total house expense rows`}
-        </span>
-      </div>
-
-      {/* Scrollable Multi-Sheet Tab Strip (All Category Sheets Always Visible!) */}
-      <div className="flex items-center gap-0.5 overflow-x-auto px-2 pt-2 border-b bg-slate-200/65 dark:bg-slate-900/90">
-        <SheetTabButton
+      {/* Clean Scrollable Category Sheet Tabs */}
+      <div className="flex items-center gap-1.5 overflow-x-auto px-4 py-2.5 border-b bg-muted/15 no-scrollbar">
+        <SheetPillTab
           active={activeSheet === "overview"}
           onClick={() => setActiveSheet("overview")}
           color="#0f766e"
           icon={<BarChart3 className="h-3.5 w-3.5" />}
           label="Overview & Charts"
         />
-        <SheetTabButton
+        <SheetPillTab
           active={activeSheet === "acquisition"}
           onClick={() => setActiveSheet("acquisition")}
           color="#6366f1"
           icon={<Landmark className="h-3.5 w-3.5" />}
           label="Purchase, Loan & Legal"
-          badge={acquisitionCount}
+          amountText={
+            acquisitionTotal > 0
+              ? formatCompact(acquisitionTotal, currency, locale)
+              : undefined
+          }
         />
 
         {tradeTabs.map((bs) => (
-          <SheetTabButton
+          <SheetPillTab
             key={bs.bucket.id}
             active={activeSheet === bs.bucket.id}
             onClick={() => {
@@ -585,86 +517,82 @@ export function HomeExcelWorkbook({
             }}
             color={bs.bucket.color}
             label={bs.bucket.shortLabel}
-            badge={bs.count}
-            dimBadge={bs.count === 0}
+            amountText={
+              bs.total > 0
+                ? formatCompact(bs.total, currency, locale)
+                : "₹0"
+            }
+            isZero={bs.total === 0}
           />
         ))}
 
-        <SheetTabButton
+        <SheetPillTab
           active={activeSheet === "funding"}
           onClick={() => setActiveSheet("funding")}
           color="#10b981"
           icon={<Users className="h-3.5 w-3.5" />}
-          label="Funding Split"
+          label="Parents & Couple Split"
         />
-        <SheetTabButton
+        <SheetPillTab
           active={activeSheet === "master"}
           onClick={() => setActiveSheet("master")}
           color="#64748b"
-          icon={<Grid3X3 className="h-3.5 w-3.5" />}
-          label="Master All-Rows"
-          badge={expenseOnlyItems.length}
+          icon={<ListOrdered className="h-3.5 w-3.5" />}
+          label="All Expenses"
+          amountText={String(expenseOnlyItems.length)}
         />
       </div>
 
       {/* =====================================================================
-          SHEET 1: OVERVIEW & EXECUTIVE CHARTS
+          TAB 1: OVERVIEW & CHARTS (Charts Prominently at Top, No 0% Categories!)
          ===================================================================== */}
       {activeSheet === "overview" && (
-        <div className="p-4 space-y-5">
-          {/* Top Executive Financial Control Summary */}
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
-            <WorkbookKpiCell
-              code="CELL B4"
-              label="Total House Project Spend"
+        <div className="p-4 md:p-6 space-y-6">
+          {/* Clean Summary KPI Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            <CleanKpiCard
+              label="Current Total Spend"
               value={summary.totalProjectSpend}
-              sub={`${expenseOnlyItems.length} total paid expenses`}
+              sub={`${expenseOnlyItems.length} documented expenses`}
               currency={currency}
               locale={locale}
               accent="slate"
               onClick={() => setActiveSheet("master")}
             />
-            <WorkbookKpiCell
-              code="CELL C4"
+            <CleanKpiCard
               label="Purchase, Loan & Legal"
               value={acquisitionTotal}
-              sub="Owner DP, Loan, Reg, Legal, Valuation"
+              sub="Prev Owner, Loan, Reg, Legal, Valuation"
               currency={currency}
               locale={locale}
               accent="indigo"
               onClick={() => setActiveSheet("acquisition")}
             />
-            <WorkbookKpiCell
-              code="CELL D4"
+            <CleanKpiCard
               label="Renovation & Interiors"
               value={summary.renovationPhaseTotal}
-              sub="Carpentry, Tiles, Plumbing, Elec…"
+              sub="Carpentry, Tiles, Plumbing, Electrical…"
               currency={currency}
               locale={locale}
               accent="amber"
               onClick={() => onDrill({ kind: "renovation" })}
             />
-            <WorkbookKpiCell
-              code="CELL E4"
+            <CleanKpiCard
               label="Couple Net (Sanidhya & Adi)"
               value={summary.coupleNetOutOfPocket}
               sub={
                 summary.memberBreakdown
                   .filter((m) => m.total > 0)
-                  .map(
-                    (m) =>
-                      `${m.name}: ${formatCompact(m.total, currency, locale)}`
-                  )
-                  .join(" · ") || "Tap to inspect"
+                  .map((m) => `${m.name}: ${formatCompact(m.total, currency, locale)}`)
+                  .join(" · ") || "Tap to view breakdown"
               }
               currency={currency}
               locale={locale}
               accent="pink"
               onClick={() => onDrill({ kind: "couple" })}
             />
-            <WorkbookKpiCell
-              code="CELL F4"
-              label="Parents' Inflow (Salary)"
+            <CleanKpiCard
+              label="Parents' Contribution"
               value={summary.parentsContributionTotal}
               sub={`Used in expenses: ${formatCompact(
                 summary.parentsUsedInExpensesTotal,
@@ -678,47 +606,179 @@ export function HomeExcelWorkbook({
             />
           </div>
 
-          {/* Master Worksheet Directory & Budget vs Actual Control Table */}
-          <div className="rounded-xl border overflow-hidden">
-            <div className="bg-slate-100 dark:bg-slate-900 px-3.5 py-2 border-b flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider">
-                Master Cost Control Summary — Click Any Worksheet Row to Open Its Tab
-              </span>
-              <span className="text-[11px] text-muted-foreground">
-                Click any Target Budget cell to set category budget
-              </span>
+          {/* PROMINENT EXPENSE CHARTS (Only active >0% categories + Current Total!) */}
+          {activeSpendRanking.length > 0 && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              {/* Chart 1: Which Category Is Eating Most Money */}
+              <div className="lg:col-span-7 rounded-xl border bg-background/60 p-4 md:p-5 flex flex-col justify-between">
+                <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
+                  <div>
+                    <h3 className="text-sm font-semibold">
+                      Which Category Is Taking Most Money
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      Active categories ranked highest to lowest (₹0 categories hidden · tap a bar to open tab)
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-primary/10 px-3 py-1.5 text-right">
+                    <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">
+                      Current Total
+                    </div>
+                    <div className="text-sm font-bold text-primary tabular-nums">
+                      <PrivateValue mask="•••••">
+                        {formatCurrency(summary.totalProjectSpend, currency, locale)}
+                      </PrivateValue>
+                    </div>
+                  </div>
+                </div>
+
+                <ResponsiveContainer
+                  width="100%"
+                  height={Math.max(220, activeSpendRanking.length * 40)}
+                >
+                  <BarChart
+                    data={activeSpendRanking}
+                    layout="vertical"
+                    margin={{ top: 4, right: 20, left: 8, bottom: 4 }}
+                  >
+                    <CartesianGrid
+                      stroke="hsl(var(--border))"
+                      strokeDasharray="3 3"
+                      horizontal={false}
+                    />
+                    <XAxis
+                      type="number"
+                      tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }}
+                      tickFormatter={(v) => formatCompact(v, currency, locale)}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      type="category"
+                      dataKey="name"
+                      width={138}
+                      tick={{ fill: "hsl(var(--foreground))", fontSize: 12 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      cursor={{ fill: "hsl(var(--accent))" }}
+                      content={({ active, payload }: any) => {
+                        if (!active || !payload?.length) return null;
+                        const d = payload[0].payload;
+                        return (
+                          <div className="rounded-lg border bg-popover px-3 py-2 text-xs shadow-lg">
+                            <div className="font-semibold">{d.name}</div>
+                            <div className="tabular-nums mt-0.5">
+                              {formatCurrency(d.total, currency, locale)} ·{" "}
+                              <strong>{d.pctShare}%</strong> of total ({d.count} entries)
+                            </div>
+                          </div>
+                        );
+                      }}
+                    />
+                    <Bar
+                      dataKey="total"
+                      radius={[0, 6, 6, 0]}
+                      style={{ cursor: "pointer" }}
+                      onClick={(payload: any) => {
+                        const tabId = payload?.tabId ?? payload?.payload?.tabId;
+                        if (tabId) setActiveSheet(tabId);
+                      }}
+                    >
+                      {activeSpendRanking.map((d) => (
+                        <Cell key={d.id} fill={d.color} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              {/* Chart 2: Expense Share Donut with Current Total */}
+              <div className="lg:col-span-5 rounded-xl border bg-background/60 p-4 md:p-5 flex flex-col justify-between">
+                <div className="flex items-start justify-between gap-2 mb-2">
+                  <div>
+                    <h3 className="text-sm font-semibold">Expense Share Breakdown</h3>
+                    <p className="text-xs text-muted-foreground">
+                      Percentage split of {formatCurrency(summary.totalProjectSpend, currency, locale)} spent so far
+                    </p>
+                  </div>
+                </div>
+
+                <CategoryPie
+                  data={pieData}
+                  currency={currency}
+                  locale={locale}
+                  centerLabel="Current Total"
+                  height={210}
+                />
+
+                <div className="mt-3 pt-3 border-t space-y-1.5 max-h-40 overflow-y-auto">
+                  {activeSpendRanking.slice(0, 6).map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setActiveSheet(r.tabId)}
+                      className="w-full flex items-center justify-between text-xs hover:bg-accent/60 rounded-md px-2 py-1 transition-colors"
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <span
+                          className="h-2.5 w-2.5 rounded-full shrink-0"
+                          style={{ background: r.color }}
+                        />
+                        <span className="font-medium truncate">{r.name}</span>
+                      </span>
+                      <span className="tabular-nums text-muted-foreground shrink-0 ml-2">
+                        <strong className="text-foreground">
+                          <PrivateValue mask="••••">
+                            {formatCompact(r.total, currency, locale)}
+                          </PrivateValue>
+                        </strong>{" "}
+                        ({r.pctShare}%)
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
+          )}
+
+          {/* Clean, Spacious Category Sheets Summary Table */}
+          <div className="rounded-xl border overflow-hidden">
+            <div className="bg-muted/40 px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold">All Category Sheets Summary</h3>
+                <p className="text-xs text-muted-foreground">
+                  Click any category row to open its dedicated tab · click Target Budget to set a budget
+                </p>
+              </div>
+            </div>
+
             <div className="overflow-x-auto">
-              <table className="w-full text-xs border-collapse">
+              <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-muted/60 text-[10.5px] uppercase tracking-wider text-muted-foreground border-b">
-                    <th className="px-2.5 py-2 text-center border-r w-9">#</th>
-                    <th className="px-3 py-2 text-left border-r">Worksheet / Category Tab</th>
-                    <th className="px-2.5 py-2 text-center border-r">Status</th>
-                    <th className="px-2.5 py-2 text-right border-r">Paid Rows</th>
-                    <th className="px-3 py-2 text-right border-r">Planned Est.</th>
-                    <th className="px-3 py-2 text-right border-r">Target Budget</th>
-                    <th className="px-3 py-2 text-right border-r">Actual Paid</th>
-                    <th className="px-3 py-2 text-right border-r">Balance</th>
-                    <th className="px-3 py-2 text-left min-w-[130px]">% of Project</th>
+                  <tr className="bg-muted/25 text-xs text-muted-foreground border-b">
+                    <th className="px-4 py-3 text-left font-medium">Category Tab</th>
+                    <th className="px-3 py-3 text-center font-medium">Status</th>
+                    <th className="px-3 py-3 text-right font-medium">Entries</th>
+                    <th className="px-4 py-3 text-right font-medium">Target Budget</th>
+                    <th className="px-4 py-3 text-right font-medium">Spent So Far</th>
+                    <th className="px-4 py-3 text-right font-medium">Remaining</th>
+                    <th className="px-4 py-3 text-left font-medium min-w-[140px]">Share</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {/* Row 1: Combined Acquisition Sheet */}
                   <OverviewDirectoryRow
-                    index={1}
                     label="Purchase, Loan, Reg, Legal & Valuation"
                     color="#6366f1"
                     icon="landmark"
                     count={acquisitionCount}
-                    plannedEst={(settings.plannedItems["acquisition"] ?? []).reduce(
-                      (s, p) => s + (p.done ? 0 : p.estimatedAmount),
-                      0
-                    )}
-                    budget={ACQUISITION_BUCKET_IDS.reduce(
-                      (s, id) => s + (settings.bucketBudgets[id] ?? 0),
-                      0
-                    ) || null}
+                    budget={
+                      ACQUISITION_BUCKET_IDS.reduce(
+                        (s, id) => s + (settings.bucketBudgets[id] ?? 0),
+                        0
+                      ) || null
+                    }
                     actual={acquisitionTotal}
                     pctOfProject={
                       summary.totalProjectSpend
@@ -730,66 +790,47 @@ export function HomeExcelWorkbook({
                     onOpenSheet={() => setActiveSheet("acquisition")}
                   />
 
-                  {/* Rows 2..N: Every Individual Trade Tab */}
-                  {tradeTabs.map((bs, i) => {
-                    const plannedSum = (
-                      settings.plannedItems[bs.bucket.id] ?? []
-                    ).reduce((s, p) => s + (p.done ? 0 : p.estimatedAmount), 0);
-                    return (
-                      <OverviewDirectoryRow
-                        key={bs.bucket.id}
-                        index={i + 2}
-                        label={bs.bucket.label}
-                        color={bs.bucket.color}
-                        icon={bs.bucket.icon}
-                        count={bs.count}
-                        plannedEst={plannedSum}
-                        budget={bs.budget}
-                        actual={bs.total}
-                        pctOfProject={bs.pctOfProject}
-                        currency={currency}
-                        locale={locale}
-                        isEditingBudget={editingBudgetKey === bs.bucket.id}
-                        budgetDraft={budgetDraft}
-                        onChangeBudgetDraft={setBudgetDraft}
-                        onStartEditBudget={() => {
-                          setEditingBudgetKey(bs.bucket.id);
-                          setBudgetDraft(bs.budget ? String(bs.budget) : "");
-                        }}
-                        onSaveBudget={() => saveBudget(bs.bucket.id)}
-                        onCancelBudget={() => setEditingBudgetKey(null)}
-                        onOpenSheet={() => setActiveSheet(bs.bucket.id)}
-                      />
-                    );
-                  })}
+                  {tradeTabs.map((bs) => (
+                    <OverviewDirectoryRow
+                      key={bs.bucket.id}
+                      label={bs.bucket.label}
+                      color={bs.bucket.color}
+                      icon={bs.bucket.icon}
+                      count={bs.count}
+                      budget={bs.budget}
+                      actual={bs.total}
+                      pctOfProject={bs.pctOfProject}
+                      currency={currency}
+                      locale={locale}
+                      isEditingBudget={editingBudgetKey === bs.bucket.id}
+                      budgetDraft={budgetDraft}
+                      onChangeBudgetDraft={setBudgetDraft}
+                      onStartEditBudget={() => {
+                        setEditingBudgetKey(bs.bucket.id);
+                        setBudgetDraft(bs.budget ? String(bs.budget) : "");
+                      }}
+                      onSaveBudget={() => saveBudget(bs.bucket.id)}
+                      onCancelBudget={() => setEditingBudgetKey(null)}
+                      onOpenSheet={() => setActiveSheet(bs.bucket.id)}
+                    />
+                  ))}
                 </tbody>
                 <tfoot>
-                  <tr className="bg-emerald-950/10 dark:bg-emerald-950/30 border-t-2 border-emerald-600/50 font-semibold">
-                    <td colSpan={3} className="px-3 py-2.5 border-r">
-                      GRAND PROJECT TOTAL (=SUM)
+                  <tr className="bg-emerald-500/5 border-t-2 border-emerald-600/30 font-semibold">
+                    <td colSpan={2} className="px-4 py-3.5">
+                      Total House Project
                     </td>
-                    <td className="px-2.5 py-2.5 text-right font-mono border-r">
+                    <td className="px-3 py-3.5 text-right tabular-nums">
                       {expenseOnlyItems.length}
                     </td>
-                    <td className="px-3 py-2.5 text-right font-mono border-r text-muted-foreground">
-                      <PrivateValue mask="••••">
-                        {formatCurrency(
-                          Object.values(settings.plannedItems)
-                            .flat()
-                            .reduce((s, p) => s + (p.done ? 0 : p.estimatedAmount), 0),
-                          currency,
-                          locale
-                        )}
-                      </PrivateValue>
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono border-r">
+                    <td className="px-4 py-3.5 text-right tabular-nums">
                       {editingBudgetKey === "__project__" ? (
                         <div className="flex items-center justify-end gap-1">
                           <Input
                             inputMode="decimal"
                             value={budgetDraft}
                             onChange={(e) => setBudgetDraft(e.target.value)}
-                            className="h-7 w-24 text-xs text-right px-1.5"
+                            className="h-8 w-28 text-xs text-right"
                             autoFocus
                             onKeyDown={(e) => {
                               if (e.key === "Enter") saveBudget("__project__");
@@ -801,7 +842,7 @@ export function HomeExcelWorkbook({
                             onClick={() => saveBudget("__project__")}
                             className="text-emerald-600"
                           >
-                            <Check className="h-3.5 w-3.5" />
+                            <Check className="h-4 w-4" />
                           </button>
                         </div>
                       ) : (
@@ -810,29 +851,29 @@ export function HomeExcelWorkbook({
                           onClick={() => {
                             setEditingBudgetKey("__project__");
                             setBudgetDraft(
-                              settings.projectBudget
-                                ? String(settings.projectBudget)
-                                : ""
+                              settings.projectBudget ? String(settings.projectBudget) : ""
                             );
                           }}
-                          className="hover:underline inline-flex items-center gap-1"
+                          className="hover:underline text-sm"
                         >
                           {settings.projectBudget ? (
                             <PrivateValue mask="••••">
                               {formatCurrency(settings.projectBudget, currency, locale)}
                             </PrivateValue>
                           ) : (
-                            <span className="text-xs text-primary">+ Set Total Budget</span>
+                            <span className="text-xs text-primary font-medium">
+                              + Set Overall Budget
+                            </span>
                           )}
                         </button>
                       )}
                     </td>
-                    <td className="px-3 py-2.5 text-right font-mono text-sm border-r">
+                    <td className="px-4 py-3.5 text-right tabular-nums text-base">
                       <PrivateValue mask="•••••">
                         {formatCurrency(summary.totalProjectSpend, currency, locale)}
                       </PrivateValue>
                     </td>
-                    <td className="px-3 py-2.5 text-right font-mono border-r">
+                    <td className="px-4 py-3.5 text-right tabular-nums">
                       {settings.projectBudget ? (
                         <span
                           className={
@@ -853,163 +894,33 @@ export function HomeExcelWorkbook({
                         "—"
                       )}
                     </td>
-                    <td className="px-3 py-2.5 font-mono">100.0%</td>
+                    <td className="px-4 py-3.5 tabular-nums text-muted-foreground">100%</td>
                   </tr>
                 </tfoot>
               </table>
-            </div>
-          </div>
-
-          {/* 4 Embedded Executive Charts */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="rounded-xl border p-4 bg-background/50">
-              <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-0.5">
-                Chart 1 · Cost by Worksheet (Click bar to jump to tab)
-              </div>
-              <div className="text-[11px] text-muted-foreground mb-3">
-                Ranked comparison across Acquisition and Renovation tabs
-              </div>
-              {overviewChartRows.length === 0 ? (
-                <div className="h-[230px] grid place-items-center text-xs text-muted-foreground">
-                  No expenses logged yet
-                </div>
-              ) : (
-                <ResponsiveContainer
-                  width="100%"
-                  height={Math.max(230, overviewChartRows.length * 34)}
-                >
-                  <BarChart
-                    data={overviewChartRows}
-                    layout="vertical"
-                    margin={{ top: 4, right: 16, left: 8, bottom: 4 }}
-                  >
-                    <CartesianGrid
-                      stroke="hsl(var(--border))"
-                      strokeDasharray="3 3"
-                      horizontal={false}
-                    />
-                    <XAxis
-                      type="number"
-                      tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }}
-                      tickFormatter={(v) => formatCompact(v, currency, locale)}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      type="category"
-                      dataKey="name"
-                      width={120}
-                      tick={{ fill: "hsl(var(--foreground))", fontSize: 11 }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      cursor={{ fill: "hsl(var(--accent))" }}
-                      content={({ active, payload }: any) => {
-                        if (!active || !payload?.length) return null;
-                        const d = payload[0].payload;
-                        return (
-                          <div className="rounded-lg border bg-popover px-3 py-2 text-xs shadow-lg">
-                            <div className="font-semibold">{d.name}</div>
-                            <div className="tabular-nums mt-0.5">
-                              {formatCurrency(d.total, currency, locale)} ({d.count} rows)
-                            </div>
-                          </div>
-                        );
-                      }}
-                    />
-                    <Bar
-                      dataKey="total"
-                      radius={[0, 6, 6, 0]}
-                      style={{ cursor: "pointer" }}
-                      onClick={(payload: any) => {
-                        const tabId = payload?.tabId ?? payload?.payload?.tabId;
-                        if (tabId) setActiveSheet(tabId);
-                      }}
-                    >
-                      {overviewChartRows.map((d) => (
-                        <Cell key={d.id} fill={d.color} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-
-            <div className="rounded-xl border p-4 bg-background/50">
-              <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-0.5">
-                Chart 2 · Cost Share Breakdown
-              </div>
-              <div className="text-[11px] text-muted-foreground mb-3">
-                Proportional split across all Home heads
-              </div>
-              <CategoryPie
-                data={pieData}
-                currency={currency}
-                locale={locale}
-                centerLabel="House Spend"
-                height={230}
-              />
-            </div>
-
-            <div className="rounded-xl border p-4 bg-background/50">
-              <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-0.5">
-                Chart 3 · Monthly Cashflow by Category
-              </div>
-              <div className="text-[11px] text-muted-foreground mb-3">
-                Stacked monthly outflow across categories
-              </div>
-              <MonthBars
-                data={summary.monthlySeries.rows}
-                series={summary.monthlySeries.series}
-                currency={currency}
-                locale={locale}
-                stacked
-                height={220}
-              />
-            </div>
-
-            <div className="rounded-xl border p-4 bg-background/50">
-              <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-0.5">
-                Chart 4 · Cumulative Investment S-Curve
-              </div>
-              <div className="text-[11px] text-muted-foreground mb-3">
-                Total cumulative spend from purchase through renovation
-              </div>
-              <TrendArea
-                data={summary.monthlySeries.cumulative}
-                dataKey="cumulative"
-                name="Cumulative Spend"
-                currency={currency}
-                locale={locale}
-                height={220}
-              />
             </div>
           </div>
         </div>
       )}
 
       {/* =====================================================================
-          SHEET 2: PURCHASE, LOAN, REGISTRATION, LEGAL & VALUATION (COMBINED!)
+          TAB 2: PURCHASE, LOAN, REGISTRATION, LEGAL & VALUATION (CONSOLIDATED)
          ===================================================================== */}
       {activeSheet === "acquisition" && (
-        <div className="p-4 space-y-4">
-          {/* 5-Head Acquisition Summary Scorecard */}
+        <div className="p-4 md:p-6 space-y-5">
           <div className="rounded-xl border overflow-hidden">
-            <div className="bg-indigo-950/10 dark:bg-indigo-950/35 px-3.5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2">
+            <div className="bg-indigo-500/5 px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="text-xs font-semibold uppercase tracking-wider">
-                  House Acquisition, Loan, Registration, Legal &amp; Valuation Sheet
-                </div>
-                <div className="text-[11px] text-muted-foreground">
-                  All 5 property purchase &amp; finance heads consolidated in one sheet · click any head below to filter or inspect
-                </div>
+                <h3 className="text-sm font-semibold">
+                  Purchase, Loan, Registration, Legal &amp; Valuation
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Initial Down Payment to Prev Owner · Loan &amp; EMIs · Registration &amp; Stamp Duty · Legal Fees · Valuation
+                </p>
               </div>
-              <div className="text-right font-mono">
-                <span className="text-[10px] uppercase text-muted-foreground mr-2">
-                  Combined Acquisition Total:
-                </span>
-                <span className="text-sm font-bold text-indigo-600 dark:text-indigo-400">
+              <div className="text-right">
+                <span className="text-xs text-muted-foreground mr-2">Combined Total:</span>
+                <span className="text-base font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
                   <PrivateValue mask="•••••">
                     {formatCurrency(acquisitionTotal, currency, locale)}
                   </PrivateValue>
@@ -1018,65 +929,59 @@ export function HomeExcelWorkbook({
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-xs border-collapse">
+              <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-muted/60 text-[10.5px] uppercase tracking-wider text-muted-foreground border-b">
-                    <th className="px-2.5 py-2 text-center border-r w-10">Code</th>
-                    <th className="px-3 py-2 text-left border-r">Acquisition Head</th>
-                    <th className="px-2.5 py-2 text-right border-r">Entries</th>
-                    <th className="px-3 py-2 text-right border-r">Target Budget</th>
-                    <th className="px-3 py-2 text-right border-r">Actual Paid</th>
-                    <th className="px-3 py-2 text-right border-r">% of Acq.</th>
-                    <th className="px-3 py-2 text-center">Filter</th>
+                  <tr className="bg-muted/25 text-xs text-muted-foreground border-b">
+                    <th className="px-4 py-2.5 text-left font-medium">Sub-category</th>
+                    <th className="px-3 py-2.5 text-right font-medium">Entries</th>
+                    <th className="px-4 py-2.5 text-right font-medium">Target Budget</th>
+                    <th className="px-4 py-2.5 text-right font-medium">Paid Amount</th>
+                    <th className="px-3 py-2.5 text-right font-medium">Share</th>
+                    <th className="px-4 py-2.5 text-right font-medium">Filter</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {acquisitionSummaries.map((bs, idx) => {
+                  {acquisitionSummaries.map((bs) => {
                     const activeFilter = acqFilterHead === bs.bucket.id;
                     const isEditB = editingBudgetKey === bs.bucket.id;
                     return (
                       <tr
                         key={bs.bucket.id}
                         className={cn(
-                          "hover:bg-accent/50 transition-colors",
+                          "hover:bg-accent/40 transition-colors",
                           activeFilter && "bg-indigo-500/10"
                         )}
                       >
-                        <td className="px-2.5 py-2 text-center font-mono text-muted-foreground border-r">
-                          2.{idx + 1}
-                        </td>
-                        <td className="px-3 py-2 border-r font-medium">
+                        <td className="px-4 py-3">
                           <button
                             type="button"
                             onClick={() =>
                               onDrill({ kind: "bucket", bucketId: bs.bucket.id })
                             }
-                            className="flex items-center gap-2 hover:text-primary text-left"
+                            className="flex items-center gap-2.5 hover:text-primary text-left"
                           >
                             <CategoryIcon
                               name={bs.bucket.icon}
                               color={bs.bucket.color}
-                              size={14}
+                              size={16}
                             />
                             <div>
-                              <div>{bs.bucket.label}</div>
-                              <div className="text-[10.5px] text-muted-foreground font-normal">
+                              <div className="font-medium">{bs.bucket.label}</div>
+                              <div className="text-xs text-muted-foreground">
                                 {bs.bucket.description}
                               </div>
                             </div>
                           </button>
                         </td>
-                        <td className="px-2.5 py-2 text-right font-mono border-r">
-                          {bs.count}
-                        </td>
-                        <td className="px-3 py-2 text-right font-mono border-r">
+                        <td className="px-3 py-3 text-right tabular-nums">{bs.count}</td>
+                        <td className="px-4 py-3 text-right tabular-nums">
                           {isEditB ? (
                             <div className="flex items-center justify-end gap-1">
                               <Input
                                 inputMode="decimal"
                                 value={budgetDraft}
                                 onChange={(e) => setBudgetDraft(e.target.value)}
-                                className="h-7 w-24 text-xs text-right px-1.5"
+                                className="h-8 w-28 text-xs text-right"
                                 autoFocus
                                 onKeyDown={(e) => {
                                   if (e.key === "Enter") saveBudget(bs.bucket.id);
@@ -1088,7 +993,7 @@ export function HomeExcelWorkbook({
                                 onClick={() => saveBudget(bs.bucket.id)}
                                 className="text-emerald-600"
                               >
-                                <Check className="h-3.5 w-3.5" />
+                                <Check className="h-4 w-4" />
                               </button>
                             </div>
                           ) : (
@@ -1098,30 +1003,30 @@ export function HomeExcelWorkbook({
                                 setEditingBudgetKey(bs.bucket.id);
                                 setBudgetDraft(bs.budget ? String(bs.budget) : "");
                               }}
-                              className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
+                              className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs"
                             >
                               {bs.budget ? (
                                 <PrivateValue mask="••••">
                                   {formatCurrency(bs.budget, currency, locale)}
                                 </PrivateValue>
                               ) : (
-                                <span className="opacity-60">+ Set</span>
+                                <span>+ Set budget</span>
                               )}
-                              <Pencil className="h-2.5 w-2.5 opacity-50" />
+                              <Pencil className="h-3 w-3 opacity-50" />
                             </button>
                           )}
                         </td>
-                        <td className="px-3 py-2 text-right font-mono font-semibold border-r whitespace-nowrap">
+                        <td className="px-4 py-3 text-right font-semibold tabular-nums whitespace-nowrap">
                           <PrivateValue mask="••••">
                             {formatCurrency(bs.total, currency, locale)}
                           </PrivateValue>
                         </td>
-                        <td className="px-3 py-2 text-right font-mono text-muted-foreground border-r">
+                        <td className="px-3 py-3 text-right text-muted-foreground tabular-nums">
                           {acquisitionTotal > 0
                             ? `${Math.round((bs.total / acquisitionTotal) * 100)}%`
                             : "0%"}
                         </td>
-                        <td className="px-3 py-2 text-center">
+                        <td className="px-4 py-3 text-right">
                           <button
                             type="button"
                             onClick={() =>
@@ -1130,13 +1035,13 @@ export function HomeExcelWorkbook({
                               )
                             }
                             className={cn(
-                              "rounded px-2 py-0.5 text-[11px] border transition-colors",
+                              "rounded-full px-2.5 py-0.5 text-xs border transition-colors",
                               activeFilter
                                 ? "border-indigo-600 bg-indigo-600 text-white"
                                 : "hover:bg-accent text-muted-foreground"
                             )}
                           >
-                            {activeFilter ? "Showing" : "Filter"}
+                            {activeFilter ? "Filtered" : "Filter"}
                           </button>
                         </td>
                       </tr>
@@ -1147,8 +1052,7 @@ export function HomeExcelWorkbook({
             </div>
           </div>
 
-          {/* Inline Spreadsheet Quick-Add Row for Acquisition Sheet */}
-          <QuickAddSpreadsheetBar
+          <QuickAddExpenseBar
             bucketOptions={acquisitionSummaries.map((x) => x.bucket)}
             selectedBucketId={quickHead}
             onSelectBucketId={setQuickHead}
@@ -1156,7 +1060,7 @@ export function HomeExcelWorkbook({
             onChangeDate={setQuickDate}
             note={quickNote}
             onChangeNote={setQuickNote}
-            notePlaceholder="e.g. Initial token to prev owner / SBI loan downpayment / Stamp duty / Advocate fee / Bank valuation"
+            notePlaceholder="e.g. Initial down payment to prev owner / SBI loan EMI / Stamp duty / Advocate fee / Valuation"
             paidBy={quickPaidBy}
             onChangePaidBy={setQuickPaidBy}
             members={members}
@@ -1166,13 +1070,12 @@ export function HomeExcelWorkbook({
             onSubmit={() => handleQuickAddRow(quickHead)}
           />
 
-          {/* Acquisition Ledger Table */}
-          <CategoryLedgerGrid
+          <CleanLedgerTable
             items={acquisitionSummaries
               .filter((bs) => acqFilterHead === "all" || bs.bucket.id === acqFilterHead)
               .flatMap((bs) => bs.items)
               .sort((a, b) => a.tx.occurred_on.localeCompare(b.tx.occurred_on))}
-            showHeadColumn
+            showSubcategoryColumn
             allBuckets={allBuckets}
             members={members}
             memberById={memberById}
@@ -1200,10 +1103,10 @@ export function HomeExcelWorkbook({
       )}
 
       {/* =====================================================================
-          SHEETS 3..N: DEDICATED PER-CATEGORY WORKSHEETS (Carpentry, Tiles, Plumbing, Electrical, etc.)
+          TABS 3..N: DEDICATED PER-CATEGORY SHEETS (Carpentry, Tiles, Plumbing, Electrical…)
          ===================================================================== */}
       {activeTradeSummary && (
-        <div className="p-4 space-y-4">
+        <div className="p-4 md:p-6 space-y-5">
           {(() => {
             const bs = activeTradeSummary;
             const bId = bs.bucket.id;
@@ -1227,32 +1130,32 @@ export function HomeExcelWorkbook({
 
             return (
               <>
-                {/* Category Tab Header Scorecard */}
+                {/* Clean Category Header & KPI Cards */}
                 <div
-                  className="rounded-xl border p-3.5 space-y-3"
+                  className="rounded-xl border p-4 space-y-4"
                   style={{
-                    background: `linear-gradient(135deg, ${bs.bucket.color}12 0%, transparent 65%)`,
+                    background: `linear-gradient(135deg, ${bs.bucket.color}10 0%, transparent 65%)`,
                   }}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
                       <CategoryIcon
                         name={bs.bucket.icon}
                         color={bs.bucket.color}
-                        size={18}
+                        size={20}
                       />
                       <div>
-                        <div className="text-sm sm:text-base font-bold flex items-center gap-2">
-                          {bs.bucket.label} Worksheet
+                        <div className="text-base font-bold flex flex-wrap items-center gap-2">
+                          {bs.bucket.label}
                           {bs.count === 0 && (
-                            <span className="text-[10px] uppercase tracking-wider rounded-full border px-2 py-0.5 text-muted-foreground font-medium">
-                              Upcoming / Ready for entries
+                            <span className="text-[11px] rounded-full border bg-background/80 px-2.5 py-0.5 text-muted-foreground font-normal">
+                              Upcoming · Ready to track
                             </span>
                           )}
                         </div>
-                        <div className="text-xs text-muted-foreground">
+                        <p className="text-xs text-muted-foreground">
                           {bs.bucket.description}
-                        </div>
+                        </p>
                       </div>
                     </div>
 
@@ -1260,28 +1163,36 @@ export function HomeExcelWorkbook({
                       type="button"
                       size="sm"
                       variant={showPlanner ? "default" : "outline"}
-                      className="h-8 text-xs"
                       onClick={() => setShowPlanner((v) => !v)}
                     >
-                      <ClipboardList className="h-3.5 w-3.5" />
-                      Scope &amp; Estimates Checklist ({planned.length})
+                      <ClipboardList className="h-4 w-4" />
+                      Planned Scope Checklist ({planned.length})
                     </Button>
                   </div>
 
-                  {/* 4 Spreadsheet KPI Cells for this Category */}
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 pt-1">
-                    <div className="rounded-lg border bg-card/90 px-3 py-2">
-                      <div className="text-[10px] font-mono uppercase text-muted-foreground">
-                        Target Budget (Click to Set)
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    <div className="rounded-xl border bg-card/90 p-3">
+                      <div className="text-xs text-muted-foreground">Spent So Far</div>
+                      <div className="mt-1 font-bold text-base sm:text-lg tabular-nums">
+                        <PrivateValue mask="••••">
+                          {formatCurrency(bs.total, currency, locale)}
+                        </PrivateValue>
                       </div>
-                      <div className="mt-0.5 font-mono font-bold text-sm">
+                      <div className="text-[11px] text-muted-foreground">
+                        {bs.count} {bs.count === 1 ? "payment" : "payments"} logged
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border bg-card/90 p-3">
+                      <div className="text-xs text-muted-foreground">Target Budget</div>
+                      <div className="mt-1 font-bold text-base tabular-nums">
                         {editingBudgetKey === bId ? (
                           <div className="flex items-center gap-1">
                             <Input
                               inputMode="decimal"
                               value={budgetDraft}
                               onChange={(e) => setBudgetDraft(e.target.value)}
-                              className="h-7 text-xs px-1.5"
+                              className="h-8 text-xs"
                               autoFocus
                               onKeyDown={(e) => {
                                 if (e.key === "Enter") saveBudget(bId);
@@ -1320,24 +1231,13 @@ export function HomeExcelWorkbook({
                       </div>
                     </div>
 
-                    <div className="rounded-lg border bg-card/90 px-3 py-2">
-                      <div className="text-[10px] font-mono uppercase text-muted-foreground">
-                        Actual Paid ({bs.count} rows)
-                      </div>
-                      <div className="mt-0.5 font-mono font-bold text-sm sm:text-base">
-                        <PrivateValue mask="••••">
-                          {formatCurrency(bs.total, currency, locale)}
-                        </PrivateValue>
-                      </div>
-                    </div>
-
-                    <div className="rounded-lg border bg-card/90 px-3 py-2">
-                      <div className="text-[10px] font-mono uppercase text-muted-foreground">
-                        {bs.budget ? "Budget Balance" : "Planned Upcoming Est."}
+                    <div className="rounded-xl border bg-card/90 p-3">
+                      <div className="text-xs text-muted-foreground">
+                        {bs.budget ? "Remaining Budget" : "Planned Upcoming Est."}
                       </div>
                       <div
                         className={cn(
-                          "mt-0.5 font-mono font-bold text-sm",
+                          "mt-1 font-bold text-base tabular-nums",
                           variance !== null
                             ? variance >= 0
                               ? "text-emerald-600 dark:text-emerald-400"
@@ -1353,88 +1253,75 @@ export function HomeExcelWorkbook({
                       </div>
                     </div>
 
-                    <div className="rounded-lg border bg-card/90 px-3 py-2">
-                      <div className="text-[10px] font-mono uppercase text-muted-foreground">
-                        Paid By Split
-                      </div>
-                      <div className="mt-0.5 text-xs font-medium truncate">
+                    <div className="rounded-xl border bg-card/90 p-3">
+                      <div className="text-xs text-muted-foreground">Paid By</div>
+                      <div className="mt-1 text-sm font-medium truncate">
                         {byMember.length > 0
                           ? byMember
                               .map(
                                 (m) =>
-                                  `${m.name}: ${formatCompact(
-                                    m.tot,
-                                    currency,
-                                    locale
-                                  )}`
+                                  `${m.name}: ${formatCompact(m.tot, currency, locale)}`
                               )
                               .join(" · ")
-                          : "No payments logged yet"}
+                          : "No payments yet"}
                       </div>
                     </div>
                   </div>
                 </div>
 
-                {/* Planned Scope / What All Expense Needs to Be Covered Checklist */}
+                {/* Planned Scope Checklist */}
                 {(showPlanner || planned.length > 0) && (
-                  <div className="rounded-xl border bg-amber-500/5 border-amber-500/25 p-3.5 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <div className="text-xs font-semibold uppercase tracking-wider text-amber-800 dark:text-amber-300">
-                          Planned Scope &amp; Upcoming Items for {bs.bucket.shortLabel}
-                        </div>
-                        <div className="text-[11px] text-muted-foreground">
-                          List everything to be covered in {bs.bucket.shortLabel} (materials, labour, milestones). Click &ldquo;Log as Paid&rdquo; once paid!
-                        </div>
-                      </div>
+                  <div className="rounded-xl border bg-amber-500/5 border-amber-500/25 p-4 space-y-3">
+                    <div>
+                      <h4 className="text-sm font-semibold text-amber-900 dark:text-amber-300">
+                        Planned Scope &amp; Upcoming Items for {bs.bucket.shortLabel}
+                      </h4>
+                      <p className="text-xs text-muted-foreground">
+                        Note down upcoming {bs.bucket.shortLabel.toLowerCase()} work, vendor quotes, or materials — then convert any item to a paid expense in one click.
+                      </p>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                       <Input
                         value={planTitle}
                         onChange={(e) => setPlanTitle(e.target.value)}
-                        placeholder={`What needs to be covered in ${bs.bucket.shortLabel}? (e.g. Main wiring, Switches, Labour…)`}
-                        className="h-8 text-xs sm:col-span-6 bg-background"
+                        placeholder={`What needs to be covered in ${bs.bucket.shortLabel}? (e.g. Wiring, DB box, Switches…)`}
+                        className="h-9 text-sm sm:col-span-6 bg-background"
                         onKeyDown={(e) => e.key === "Enter" && addPlannedItem(bId)}
                       />
                       <Input
                         value={planVendor}
                         onChange={(e) => setPlanVendor(e.target.value)}
                         placeholder="Vendor / Brand (optional)"
-                        className="h-8 text-xs sm:col-span-2 bg-background"
+                        className="h-9 text-sm sm:col-span-2 bg-background"
                       />
                       <Input
                         inputMode="decimal"
                         value={planEst}
                         onChange={(e) => setPlanEst(e.target.value)}
                         placeholder="Est. Cost (₹)"
-                        className="h-8 text-xs sm:col-span-2 bg-background"
+                        className="h-9 text-sm sm:col-span-2 bg-background"
                         onKeyDown={(e) => e.key === "Enter" && addPlannedItem(bId)}
                       />
                       <Button
                         type="button"
-                        size="sm"
-                        className="h-8 text-xs sm:col-span-2"
+                        className="h-9 text-xs sm:col-span-2"
                         onClick={() => addPlannedItem(bId)}
                       >
-                        <Plus className="h-3.5 w-3.5" /> Add Scope
+                        <Plus className="h-4 w-4" /> Add Scope
                       </Button>
                     </div>
 
                     {planned.length > 0 && (
                       <div className="overflow-x-auto rounded-lg border bg-background">
-                        <table className="w-full text-xs border-collapse">
+                        <table className="w-full text-sm">
                           <thead>
-                            <tr className="bg-muted/60 text-[10.5px] uppercase text-muted-foreground border-b">
-                              <th className="px-2.5 py-1.5 text-center border-r w-9">Done</th>
-                              <th className="px-3 py-1.5 text-left border-r">
-                                Scope / Work Covered
-                              </th>
-                              <th className="px-3 py-1.5 text-left border-r">Vendor</th>
-                              <th className="px-3 py-1.5 text-right border-r">
-                                Estimated Cost
-                              </th>
-                              <th className="px-3 py-1.5 text-right">Actions</th>
+                            <tr className="bg-muted/30 text-xs text-muted-foreground border-b">
+                              <th className="px-3 py-2 text-center w-10">Done</th>
+                              <th className="px-4 py-2 text-left">Scope / Work to Cover</th>
+                              <th className="px-4 py-2 text-left">Vendor</th>
+                              <th className="px-4 py-2 text-right">Estimated Cost</th>
+                              <th className="px-4 py-2 text-right">Actions</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y">
@@ -1443,7 +1330,7 @@ export function HomeExcelWorkbook({
                                 key={p.id}
                                 className={cn(p.done && "opacity-55 line-through")}
                               >
-                                <td className="px-2.5 py-1.5 text-center border-r">
+                                <td className="px-3 py-2.5 text-center">
                                   <button
                                     type="button"
                                     onClick={() => togglePlannedDone(bId, p.id)}
@@ -1457,27 +1344,21 @@ export function HomeExcelWorkbook({
                                     />
                                   </button>
                                 </td>
-                                <td className="px-3 py-1.5 font-medium border-r">
-                                  {p.title}
-                                </td>
-                                <td className="px-3 py-1.5 text-muted-foreground border-r">
+                                <td className="px-4 py-2.5 font-medium">{p.title}</td>
+                                <td className="px-4 py-2.5 text-muted-foreground">
                                   {p.vendor ?? "—"}
                                 </td>
-                                <td className="px-3 py-1.5 text-right font-mono border-r">
+                                <td className="px-4 py-2.5 text-right tabular-nums">
                                   {p.estimatedAmount > 0
-                                    ? formatCurrency(
-                                        p.estimatedAmount,
-                                        currency,
-                                        locale
-                                      )
+                                    ? formatCurrency(p.estimatedAmount, currency, locale)
                                     : "—"}
                                 </td>
-                                <td className="px-3 py-1.5 text-right whitespace-nowrap space-x-2">
+                                <td className="px-4 py-2.5 text-right whitespace-nowrap space-x-3">
                                   {!p.done && (
                                     <button
                                       type="button"
                                       onClick={() => convertPlannedToPaid(bId, p)}
-                                      className="text-[11px] text-primary font-medium hover:underline inline-flex items-center gap-0.5"
+                                      className="text-xs text-primary font-medium hover:underline inline-flex items-center gap-0.5"
                                     >
                                       Log as Paid <ArrowRight className="h-3 w-3" />
                                     </button>
@@ -1487,7 +1368,7 @@ export function HomeExcelWorkbook({
                                     onClick={() => deletePlannedItem(bId, p.id)}
                                     className="text-muted-foreground hover:text-destructive"
                                   >
-                                    <Trash2 className="h-3.5 w-3.5 inline" />
+                                    <Trash2 className="h-4 w-4 inline" />
                                   </button>
                                 </td>
                               </tr>
@@ -1499,14 +1380,14 @@ export function HomeExcelWorkbook({
                   </div>
                 )}
 
-                {/* Live Inline Spreadsheet Quick-Add Row for this Category */}
-                <QuickAddSpreadsheetBar
+                {/* Roomy Inline Add Expense Bar */}
+                <QuickAddExpenseBar
                   fixedBucket={bs.bucket}
                   date={quickDate}
                   onChangeDate={setQuickDate}
                   note={quickNote}
                   onChangeNote={setQuickNote}
-                  notePlaceholder={`Add paid ${bs.bucket.shortLabel} expense (what work/material this covered)…`}
+                  notePlaceholder={`What ${bs.bucket.shortLabel.toLowerCase()} work or material was covered?`}
                   room={quickRoom}
                   onChangeRoom={setQuickRoom}
                   paidBy={quickPaidBy}
@@ -1518,12 +1399,12 @@ export function HomeExcelWorkbook({
                   onSubmit={() => handleQuickAddRow(bId)}
                 />
 
-                {/* Paid Transactions Spreadsheet Grid for this Category */}
-                <CategoryLedgerGrid
+                {/* Clean Paid Expenses Table */}
+                <CleanLedgerTable
                   items={[...bs.items].sort((a, b) =>
                     a.tx.occurred_on.localeCompare(b.tx.occurred_on)
                   )}
-                  emptyMessage={`No paid expenses logged in ${bs.bucket.label} yet. Use the green bar above to add a paid row or use the Scope Checklist above to plan upcoming ${bs.bucket.shortLabel} items!`}
+                  emptyMessage={`No paid expenses logged in ${bs.bucket.label} yet. Add an expense above or use Planned Scope Checklist to note upcoming ${bs.bucket.shortLabel.toLowerCase()} items.`}
                   allBuckets={allBuckets}
                   members={members}
                   memberById={memberById}
@@ -1554,19 +1435,19 @@ export function HomeExcelWorkbook({
       )}
 
       {/* =====================================================================
-          SHEET N-1: FUNDING SPLIT (SANIDHYA, ADI & PARENTS)
+          TAB N-1: PARENTS & COUPLE FUNDING SPLIT
          ===================================================================== */}
       {activeSheet === "funding" && (
-        <div className="p-4 space-y-5">
+        <div className="p-4 md:p-6 space-y-5">
           <div className="overflow-x-auto rounded-xl border">
-            <table className="w-full text-xs sm:text-sm border-collapse">
+            <table className="w-full text-sm">
               <thead>
-                <tr className="bg-muted/70 text-[10.5px] uppercase tracking-wider text-muted-foreground border-b">
-                  <th className="px-3 py-2 text-left border-r">Person (Tap to view rows)</th>
-                  <th className="px-3 py-2 text-left border-r">Contribution Type</th>
-                  <th className="px-3 py-2 text-right border-r">Rows</th>
-                  <th className="px-3 py-2 text-right border-r">Contributed Amount</th>
-                  <th className="px-3 py-2 text-right">Used in Home Expenses</th>
+                <tr className="bg-muted/30 text-xs text-muted-foreground border-b">
+                  <th className="px-4 py-3 text-left font-medium">Person (Tap to inspect)</th>
+                  <th className="px-4 py-3 text-left font-medium">Role / Source</th>
+                  <th className="px-3 py-3 text-right font-medium">Entries</th>
+                  <th className="px-4 py-3 text-right font-medium">Contributed Amount</th>
+                  <th className="px-4 py-3 text-right font-medium">Used in Home Expenses</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -1576,22 +1457,20 @@ export function HomeExcelWorkbook({
                     onClick={() => onDrill({ kind: "couple", memberId: m.id })}
                     className="hover:bg-accent/50 cursor-pointer"
                   >
-                    <td className="px-3 py-2.5 font-semibold border-r flex items-center gap-1.5">
+                    <td className="px-4 py-3.5 font-semibold flex items-center gap-2">
                       {m.name}
                       <Eye className="h-3.5 w-3.5 text-muted-foreground ml-auto" />
                     </td>
-                    <td className="px-3 py-2.5 text-muted-foreground border-r">
+                    <td className="px-4 py-3.5 text-muted-foreground">
                       Couple Own-Pocket Contribution
                     </td>
-                    <td className="px-3 py-2.5 text-right font-mono border-r">
-                      {m.count}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono font-semibold border-r">
+                    <td className="px-3 py-3.5 text-right tabular-nums">{m.count}</td>
+                    <td className="px-4 py-3.5 text-right font-semibold tabular-nums">
                       <PrivateValue mask="••••">
                         {formatCurrency(m.total, currency, locale)}
                       </PrivateValue>
                     </td>
-                    <td className="px-3 py-2.5 text-right font-mono text-muted-foreground">
+                    <td className="px-4 py-3.5 text-right text-muted-foreground tabular-nums">
                       <PrivateValue mask="••••">
                         {formatCurrency(m.total, currency, locale)}
                       </PrivateValue>
@@ -1605,22 +1484,20 @@ export function HomeExcelWorkbook({
                     onClick={() => onDrill({ kind: "parents", contributor: fc.label })}
                     className="bg-emerald-500/5 hover:bg-emerald-500/10 cursor-pointer"
                   >
-                    <td className="px-3 py-2.5 font-semibold text-emerald-700 dark:text-emerald-400 border-r flex items-center gap-1.5">
+                    <td className="px-4 py-3.5 font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-2">
                       {fc.label}
                       <Eye className="h-3.5 w-3.5 opacity-70 ml-auto" />
                     </td>
-                    <td className="px-3 py-2.5 text-emerald-700/80 dark:text-emerald-400/80 border-r">
+                    <td className="px-4 py-3.5 text-emerald-700/80 dark:text-emerald-400/80">
                       Parents&apos; Contribution (Salary / Income)
                     </td>
-                    <td className="px-3 py-2.5 text-right font-mono border-r">
-                      {fc.count}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono font-semibold text-emerald-700 dark:text-emerald-400 border-r">
+                    <td className="px-3 py-3.5 text-right tabular-nums">{fc.count}</td>
+                    <td className="px-4 py-3.5 text-right font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
                       <PrivateValue mask="••••">
                         {formatCurrency(fc.total, currency, locale)}
                       </PrivateValue>
                     </td>
-                    <td className="px-3 py-2.5 text-right font-mono text-muted-foreground">
+                    <td className="px-4 py-3.5 text-right text-muted-foreground tabular-nums">
                       <PrivateValue mask="••••">
                         {formatCurrency(fc.usedTotal, currency, locale)}
                       </PrivateValue>{" "}
@@ -1635,47 +1512,47 @@ export function HomeExcelWorkbook({
       )}
 
       {/* =====================================================================
-          SHEET N: MASTER ALL-ROWS AUDIT LEDGER
+          TAB N: ALL EXPENSES LEDGER
          ===================================================================== */}
       {activeSheet === "master" && (
-        <div>
-          <div className="p-3 border-b flex flex-wrap items-center justify-between gap-2 bg-background/60">
+        <div className="p-4 md:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="relative flex-1 min-w-[220px] max-w-md">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 value={ledgerSearch}
                 onChange={(e) => setLedgerSearch(e.target.value)}
-                placeholder="Search across all sheets (note, category, room, date, person)…"
-                className="pl-8 h-8 text-xs"
+                placeholder="Search across all categories, notes, rooms, or dates…"
+                className="pl-9 h-9 text-sm"
               />
             </div>
             <Button
               type="button"
               size="sm"
               variant="outline"
-              className="h-8 text-xs"
+              className="h-9 text-xs"
               onClick={() =>
                 setLedgerSort((cur) =>
-                  cur === "date-asc"
-                    ? "date-desc"
-                    : cur === "date-desc"
+                  cur === "date-desc"
+                    ? "date-asc"
+                    : cur === "date-asc"
                     ? "amt-desc"
-                    : "date-asc"
+                    : "date-desc"
                 )
               }
             >
               <ArrowUpDown className="h-3.5 w-3.5" />
-              {ledgerSort === "date-asc"
-                ? "Chronological (Running Total)"
-                : ledgerSort === "date-desc"
+              {ledgerSort === "date-desc"
                 ? "Newest First"
+                : ledgerSort === "date-asc"
+                ? "Oldest First (Running Total)"
                 : "Highest Amount"}
             </Button>
           </div>
 
-          <CategoryLedgerGrid
-            items={masterRows.map((r) => r.item)}
-            showHeadColumn
+          <CleanLedgerTable
+            items={masterRows}
+            showSubcategoryColumn
             allBuckets={allBuckets}
             members={members}
             memberById={memberById}
@@ -1701,74 +1578,40 @@ export function HomeExcelWorkbook({
           />
         </div>
       )}
-
-      {/* Excel Status Bar Footer */}
-      <div className="border-t bg-slate-100 dark:bg-slate-900 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-muted-foreground">
-        <div className="flex items-center gap-3">
-          <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
-            ● READY (LIVE)
-          </span>
-          <span>·</span>
-          <span>{tradeTabs.length + 4} Worksheets</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-4">
-          <span>ROWS: {expenseOnlyItems.length}</span>
-          <span>
-            COUPLE NET:{" "}
-            <strong className="text-foreground">
-              <PrivateValue mask="••••">
-                {formatCurrency(summary.coupleNetOutOfPocket, currency, locale)}
-              </PrivateValue>
-            </strong>
-          </span>
-          <span>
-            TOTAL HOUSE SPEND:{" "}
-            <strong className="text-foreground">
-              <PrivateValue mask="•••••">
-                {formatCurrency(summary.totalProjectSpend, currency, locale)}
-              </PrivateValue>
-            </strong>
-          </span>
-        </div>
-      </div>
     </div>
   );
 }
 
-/* ---------- Reusable Subcomponents ---------- */
+/* ---------- Clean Reusable Subcomponents ---------- */
 
-function SheetTabButton({
+function SheetPillTab({
   active,
   onClick,
   color,
   icon,
   label,
-  badge,
-  dimBadge,
+  amountText,
+  isZero,
 }: {
   active: boolean;
   onClick: () => void;
   color: string;
   icon?: React.ReactNode;
   label: string;
-  badge?: number;
-  dimBadge?: boolean;
+  amountText?: string;
+  isZero?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
       className={cn(
-        "relative inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-t-lg border-t border-x whitespace-nowrap transition-all -mb-px",
+        "inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border whitespace-nowrap transition-all shrink-0",
         active
-          ? "bg-card border-slate-300 dark:border-slate-700 text-foreground font-semibold shadow-sm z-10"
-          : "border-transparent bg-slate-200/40 dark:bg-slate-800/40 text-muted-foreground hover:text-foreground hover:bg-background/60"
+          ? "bg-background border-primary/50 text-foreground font-semibold shadow-sm"
+          : "border-transparent hover:bg-background/70 text-muted-foreground hover:text-foreground"
       )}
     >
-      <span
-        className="absolute inset-x-0 top-0 h-[3px] rounded-t-lg"
-        style={{ background: active ? color : "transparent" }}
-      />
       {icon ?? (
         <span
           className="h-2 w-2 rounded-full shrink-0"
@@ -1776,26 +1619,25 @@ function SheetTabButton({
         />
       )}
       <span>{label}</span>
-      {badge !== undefined && (
+      {amountText !== undefined && (
         <span
           className={cn(
-            "rounded-full px-1.5 py-0 text-[10px] font-mono",
+            "rounded-full px-1.5 py-0.5 text-[10px] tabular-nums",
             active
               ? "bg-primary/15 text-primary font-semibold"
-              : dimBadge
-              ? "bg-muted text-muted-foreground/60"
+              : isZero
+              ? "bg-muted text-muted-foreground/55"
               : "bg-muted text-muted-foreground"
           )}
         >
-          {badge}
+          {amountText}
         </span>
       )}
     </button>
   );
 }
 
-function WorkbookKpiCell({
-  code,
+function CleanKpiCard({
   label,
   value,
   sub,
@@ -1804,7 +1646,6 @@ function WorkbookKpiCell({
   accent,
   onClick,
 }: {
-  code: string;
   label: string;
   value: number;
   sub: string;
@@ -1826,23 +1667,19 @@ function WorkbookKpiCell({
       type="button"
       onClick={onClick}
       className={cn(
-        "text-left rounded-lg border border-l-4 bg-background/80 hover:bg-accent/40 p-3 transition-colors",
+        "text-left rounded-xl border border-l-4 bg-background/80 hover:bg-accent/40 p-3.5 transition-colors",
         borderCls
       )}
     >
-      <div className="flex items-center justify-between text-[10px] font-mono text-muted-foreground">
-        <span>{code}</span>
-        <Eye className="h-3 w-3 opacity-50" />
-      </div>
-      <div className="text-xs font-medium text-muted-foreground truncate mt-0.5">
+      <div className="text-xs font-medium text-muted-foreground truncate">
         {label}
       </div>
-      <div className="text-base sm:text-lg font-bold font-mono tabular-nums mt-0.5 truncate">
+      <div className="text-lg sm:text-xl font-bold tabular-nums mt-1 truncate">
         <PrivateValue mask="•••••">
           {formatCurrency(value, currency, locale)}
         </PrivateValue>
       </div>
-      <div className="text-[10.5px] text-muted-foreground truncate mt-0.5">
+      <div className="text-[11px] text-muted-foreground truncate mt-0.5">
         {sub}
       </div>
     </button>
@@ -1850,12 +1687,10 @@ function WorkbookKpiCell({
 }
 
 function OverviewDirectoryRow({
-  index,
   label,
   color,
   icon,
   count,
-  plannedEst,
   budget,
   actual,
   pctOfProject,
@@ -1869,12 +1704,10 @@ function OverviewDirectoryRow({
   onCancelBudget,
   onOpenSheet,
 }: {
-  index: number;
   label: string;
   color: string;
   icon: string;
   count: number;
-  plannedEst: number;
   budget: number | null;
   actual: number;
   pctOfProject: number;
@@ -1897,51 +1730,39 @@ function OverviewDirectoryRow({
       : { text: "Upcoming", cls: "bg-muted text-muted-foreground" };
 
   return (
-    <tr className="hover:bg-accent/50 transition-colors odd:bg-background even:bg-muted/20">
-      <td className="px-2.5 py-2 text-center font-mono text-muted-foreground border-r">
-        {index}
-      </td>
-      <td className="px-3 py-2 border-r">
+    <tr className="hover:bg-accent/40 transition-colors">
+      <td className="px-4 py-3">
         <button
           type="button"
           onClick={onOpenSheet}
-          className="w-full text-left flex items-center gap-2 font-semibold hover:text-primary transition-colors group"
+          className="w-full text-left flex items-center gap-2.5 font-medium hover:text-primary transition-colors group"
         >
-          <CategoryIcon name={icon} color={color} size={14} />
+          <CategoryIcon name={icon} color={color} size={16} />
           <span className="truncate">{label}</span>
-          <span className="ml-auto text-[10px] font-normal text-primary opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-            Open tab →
+          <span className="ml-auto text-xs text-primary opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+            Open →
           </span>
         </button>
       </td>
-      <td className="px-2.5 py-2 text-center border-r whitespace-nowrap">
-        <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-medium", status.cls)}>
+      <td className="px-3 py-3 text-center whitespace-nowrap">
+        <span className={cn("rounded-full px-2.5 py-0.5 text-[11px] font-medium", status.cls)}>
           {status.text}
         </span>
       </td>
       <td
         onClick={onOpenSheet}
-        className="px-2.5 py-2 text-right font-mono border-r cursor-pointer"
+        className="px-3 py-3 text-right tabular-nums cursor-pointer text-muted-foreground"
       >
         {count}
       </td>
-      <td className="px-3 py-2 text-right font-mono text-muted-foreground border-r whitespace-nowrap">
-        {plannedEst > 0 ? (
-          <PrivateValue mask="••••">
-            {formatCurrency(plannedEst, currency, locale)}
-          </PrivateValue>
-        ) : (
-          "—"
-        )}
-      </td>
-      <td className="px-3 py-2 text-right font-mono border-r whitespace-nowrap">
+      <td className="px-4 py-3 text-right tabular-nums whitespace-nowrap">
         {isEditingBudget ? (
           <div className="flex items-center justify-end gap-1">
             <Input
               inputMode="decimal"
               value={budgetDraft ?? ""}
               onChange={(e) => onChangeBudgetDraft?.(e.target.value)}
-              className="h-7 w-24 text-xs text-right px-1.5"
+              className="h-8 w-28 text-xs text-right"
               autoFocus
               onKeyDown={(e) => {
                 if (e.key === "Enter") onSaveBudget?.();
@@ -1949,38 +1770,38 @@ function OverviewDirectoryRow({
               }}
             />
             <button type="button" onClick={onSaveBudget} className="text-emerald-600">
-              <Check className="h-3.5 w-3.5" />
+              <Check className="h-4 w-4" />
             </button>
             <button type="button" onClick={onCancelBudget} className="text-muted-foreground">
-              <X className="h-3.5 w-3.5" />
+              <X className="h-4 w-4" />
             </button>
           </div>
         ) : onStartEditBudget ? (
           <button
             type="button"
             onClick={onStartEditBudget}
-            className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
+            className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs"
           >
             {budget ? (
               <PrivateValue mask="••••">
                 {formatCurrency(budget, currency, locale)}
               </PrivateValue>
             ) : (
-              <span className="opacity-60">+ Set</span>
+              <span className="opacity-70">+ Set budget</span>
             )}
-            <Pencil className="h-2.5 w-2.5 opacity-50" />
+            <Pencil className="h-3 w-3 opacity-45" />
           </button>
         ) : budget ? (
           <PrivateValue mask="••••">
             {formatCurrency(budget, currency, locale)}
           </PrivateValue>
         ) : (
-          "—"
+          <span className="text-muted-foreground">—</span>
         )}
       </td>
       <td
         onClick={onOpenSheet}
-        className="px-3 py-2 text-right font-mono font-semibold border-r cursor-pointer whitespace-nowrap"
+        className="px-4 py-3 text-right font-semibold tabular-nums cursor-pointer whitespace-nowrap"
       >
         <PrivateValue mask="••••">
           {formatCurrency(actual, currency, locale)}
@@ -1988,7 +1809,7 @@ function OverviewDirectoryRow({
       </td>
       <td
         className={cn(
-          "px-3 py-2 text-right font-mono border-r whitespace-nowrap font-medium",
+          "px-4 py-3 text-right tabular-nums whitespace-nowrap font-medium",
           variance === null
             ? "text-muted-foreground"
             : variance >= 0
@@ -2004,15 +1825,15 @@ function OverviewDirectoryRow({
           </PrivateValue>
         )}
       </td>
-      <td onClick={onOpenSheet} className="px-3 py-2 cursor-pointer">
-        <div className="flex items-center gap-2">
+      <td onClick={onOpenSheet} className="px-4 py-3 cursor-pointer">
+        <div className="flex items-center gap-2.5">
           <div className="h-2 flex-1 bg-secondary rounded-full overflow-hidden">
             <div
               className="h-full rounded-full"
               style={{ width: `${Math.min(100, pctOfProject)}%`, background: color }}
             />
           </div>
-          <span className="font-mono text-[11px] text-muted-foreground w-8 text-right">
+          <span className="tabular-nums text-xs text-muted-foreground w-9 text-right">
             {pctOfProject}%
           </span>
         </div>
@@ -2021,7 +1842,7 @@ function OverviewDirectoryRow({
   );
 }
 
-function QuickAddSpreadsheetBar({
+function QuickAddExpenseBar({
   fixedBucket,
   bucketOptions,
   selectedBucketId,
@@ -2061,19 +1882,20 @@ function QuickAddSpreadsheetBar({
   onSubmit: () => void;
 }) {
   return (
-    <div className="rounded-xl border border-emerald-600/35 bg-emerald-500/5 p-2.5 space-y-2">
-      <div className="text-[10.5px] font-mono uppercase tracking-wider text-emerald-800 dark:text-emerald-300 font-semibold flex items-center gap-1.5">
-        <Plus className="h-3.5 w-3.5" />
+    <div className="rounded-xl border border-emerald-600/30 bg-emerald-500/[0.04] p-3.5 space-y-2.5">
+      <div className="text-xs font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+        <Plus className="h-4 w-4" />
         {fixedBucket
-          ? `Add New Paid Row Directly to ${fixedBucket.shortLabel} Sheet (Syncs Live)`
-          : "Add New Paid Row Directly to Acquisition Sheet (Syncs Live)"}
+          ? `Add Paid Expense to ${fixedBucket.shortLabel}`
+          : "Add Paid Expense to Purchase, Loan & Legal"}
       </div>
-      <div className="grid grid-cols-2 sm:grid-cols-12 gap-2">
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
         {bucketOptions && onSelectBucketId && (
           <select
             value={selectedBucketId}
             onChange={(e) => onSelectBucketId(e.target.value)}
-            className="col-span-2 sm:col-span-2 h-8 rounded-md border bg-background px-2 text-xs"
+            className="lg:col-span-2 h-9 rounded-md border bg-background px-2.5 text-sm"
           >
             {bucketOptions.map((b) => (
               <option key={b.id} value={b.id}>
@@ -2087,7 +1909,7 @@ function QuickAddSpreadsheetBar({
           type="date"
           value={date}
           onChange={(e) => onChangeDate(e.target.value)}
-          className="col-span-1 sm:col-span-2 h-8 text-xs bg-background"
+          className="lg:col-span-2 h-9 text-sm bg-background"
         />
 
         <Input
@@ -2095,8 +1917,8 @@ function QuickAddSpreadsheetBar({
           onChange={(e) => onChangeNote(e.target.value)}
           placeholder={notePlaceholder}
           className={cn(
-            "col-span-2 h-8 text-xs bg-background",
-            bucketOptions ? "sm:col-span-4" : onChangeRoom ? "sm:col-span-4" : "sm:col-span-6"
+            "sm:col-span-2 h-9 text-sm bg-background",
+            bucketOptions ? "lg:col-span-3" : onChangeRoom ? "lg:col-span-3" : "lg:col-span-5"
           )}
           onKeyDown={(e) => e.key === "Enter" && onSubmit()}
         />
@@ -2105,9 +1927,9 @@ function QuickAddSpreadsheetBar({
           <select
             value={room ?? ""}
             onChange={(e) => onChangeRoom(e.target.value)}
-            className="col-span-1 sm:col-span-2 h-8 rounded-md border bg-background px-2 text-xs"
+            className="lg:col-span-2 h-9 rounded-md border bg-background px-2.5 text-sm"
           >
-            <option value="">Room (Optional)</option>
+            <option value="">Room (optional)</option>
             {ROOM_DEFS.map((r) => (
               <option key={r.id} value={r.label}>
                 {r.label}
@@ -2119,42 +1941,42 @@ function QuickAddSpreadsheetBar({
         <select
           value={paidBy}
           onChange={(e) => onChangePaidBy(e.target.value)}
-          className="col-span-1 sm:col-span-2 h-8 rounded-md border bg-background px-2 text-xs"
+          className="lg:col-span-2 h-9 rounded-md border bg-background px-2.5 text-sm"
         >
           {members.map((m) => (
             <option key={m.id} value={m.id}>
-              Paid: {m.display_name ?? m.email?.split("@")[0] ?? "Member"}
+              Paid by: {m.display_name ?? m.email?.split("@")[0] ?? "Member"}
             </option>
           ))}
         </select>
 
-        <Input
-          inputMode="decimal"
-          value={amount}
-          onChange={(e) => onChangeAmount(e.target.value)}
-          placeholder="Amount (₹)"
-          className="col-span-1 sm:col-span-1 h-8 text-xs font-mono bg-background"
-          onKeyDown={(e) => e.key === "Enter" && onSubmit()}
-        />
-
-        <Button
-          type="button"
-          size="sm"
-          disabled={busy}
-          onClick={onSubmit}
-          className="col-span-2 sm:col-span-1 h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
-        >
-          {busy ? "…" : "Add"}
-        </Button>
+        <div className="sm:col-span-2 lg:col-span-3 flex gap-2">
+          <Input
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => onChangeAmount(e.target.value)}
+            placeholder="Amount (₹)"
+            className="h-9 text-sm tabular-nums bg-background flex-1"
+            onKeyDown={(e) => e.key === "Enter" && onSubmit()}
+          />
+          <Button
+            type="button"
+            disabled={busy}
+            onClick={onSubmit}
+            className="h-9 px-4 bg-emerald-600 hover:bg-emerald-700 text-white shrink-0"
+          >
+            {busy ? "Saving…" : "Add"}
+          </Button>
+        </div>
       </div>
     </div>
   );
 }
 
-function CategoryLedgerGrid({
+function CleanLedgerTable({
   items,
-  showHeadColumn = false,
-  emptyMessage = "No rows in this sheet yet.",
+  showSubcategoryColumn = false,
+  emptyMessage = "No expenses recorded in this category yet.",
   allBuckets,
   members,
   memberById,
@@ -2179,7 +2001,7 @@ function CategoryLedgerGrid({
   onSelectTransaction,
 }: {
   items: ClassifiedHomeTx[];
-  showHeadColumn?: boolean;
+  showSubcategoryColumn?: boolean;
   emptyMessage?: string;
   allBuckets: HomeBucketDef[];
   members: Profile[];
@@ -2209,39 +2031,31 @@ function CategoryLedgerGrid({
 
   return (
     <div className="rounded-xl border overflow-hidden">
-      <div className="overflow-x-auto max-h-[65vh]">
-        <table className="w-full text-xs border-collapse">
-          <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-slate-900 shadow-sm">
-            <tr className="text-[10.5px] font-mono uppercase tracking-wider text-muted-foreground border-b">
-              <th className="px-2.5 py-2.5 text-center border-r w-10">A · #</th>
-              <th className="px-2.5 py-2.5 text-left border-r whitespace-nowrap">
-                B · Date
-              </th>
-              {showHeadColumn && (
-                <th className="px-2.5 py-2.5 text-left border-r whitespace-nowrap">
-                  C · Head / Tab
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-muted/35 border-b">
+            <tr className="text-xs text-muted-foreground">
+              <th className="px-3 py-3 text-center font-medium w-10">#</th>
+              <th className="px-3.5 py-3 text-left font-medium whitespace-nowrap">Date</th>
+              {showSubcategoryColumn && (
+                <th className="px-3.5 py-3 text-left font-medium whitespace-nowrap">
+                  Sub-category
                 </th>
               )}
-              <th className="px-3 py-2.5 text-left border-r min-w-[240px]">
-                {showHeadColumn ? "D" : "C"} · Work / Expense Covered (Note)
+              <th className="px-4 py-3 text-left font-medium min-w-[240px]">
+                What Was Covered (Description)
               </th>
-              <th className="px-2.5 py-2.5 text-left border-r whitespace-nowrap">
-                Room
-              </th>
-              <th className="px-2.5 py-2.5 text-left border-r whitespace-nowrap">
+              <th className="px-3.5 py-3 text-left font-medium whitespace-nowrap">
                 Paid By
               </th>
-              <th className="px-3 py-2.5 text-right border-r whitespace-nowrap">
+              <th className="px-4 py-3 text-right font-medium whitespace-nowrap">
                 Amount
               </th>
-              <th className="px-3 py-2.5 text-right border-r whitespace-nowrap">
+              <th className="px-4 py-3 text-right font-medium whitespace-nowrap">
                 Running Total
               </th>
-              <th className="px-2 py-2.5 text-right border-r whitespace-nowrap">
-                %
-              </th>
-              <th className="px-2.5 py-2.5 text-center whitespace-nowrap">
-                Edit / Move
+              <th className="px-3.5 py-3 text-right font-medium whitespace-nowrap">
+                Actions
               </th>
             </tr>
           </thead>
@@ -2249,8 +2063,8 @@ function CategoryLedgerGrid({
             {items.length === 0 ? (
               <tr>
                 <td
-                  colSpan={showHeadColumn ? 10 : 9}
-                  className="px-4 py-10 text-center text-muted-foreground text-xs"
+                  colSpan={showSubcategoryColumn ? 8 : 7}
+                  className="px-6 py-12 text-center text-muted-foreground text-sm"
                 >
                   {emptyMessage}
                 </td>
@@ -2261,28 +2075,28 @@ function CategoryLedgerGrid({
                 running += amt;
                 const payer = memberById.get(item.tx.paid_by ?? item.tx.user_id);
                 const isEditing = editingTxId === item.tx.id;
-                const rowPct = sheetTotal > 0 ? pct(amt, sheetTotal) : 0;
+                const cleanNote = stripNoteBracketTag(item.tx.note, allBuckets);
 
                 if (isEditing) {
                   return (
                     <tr key={item.tx.id} className="bg-primary/5">
-                      <td className="px-2.5 py-2 text-center font-mono border-r">
+                      <td className="px-3 py-2.5 text-center text-muted-foreground tabular-nums">
                         {idx + 1}
                       </td>
-                      <td className="px-2 py-1.5 border-r">
+                      <td className="px-3 py-2.5">
                         <Input
                           type="date"
                           value={editDate}
                           onChange={(e) => setEditDate(e.target.value)}
-                          className="h-7 text-xs w-[125px]"
+                          className="h-8 text-xs w-[135px]"
                         />
                       </td>
-                      {showHeadColumn && (
-                        <td className="px-2 py-1.5 border-r">
+                      {showSubcategoryColumn && (
+                        <td className="px-3 py-2.5">
                           <select
                             value={editBucketId}
                             onChange={(e) => setEditBucketId(e.target.value)}
-                            className="h-7 rounded border bg-background px-1.5 text-xs"
+                            className="h-8 rounded-md border bg-background px-2 text-xs"
                           >
                             {allBuckets
                               .filter((b) => b.id !== "parents")
@@ -2294,11 +2108,11 @@ function CategoryLedgerGrid({
                           </select>
                         </td>
                       )}
-                      <td className="px-2 py-1.5 border-r">
+                      <td className="px-3 py-2.5">
                         <Input
                           value={editNote}
                           onChange={(e) => setEditNote(e.target.value)}
-                          className="h-7 text-xs"
+                          className="h-8 text-sm"
                           autoFocus
                           onKeyDown={(e) => {
                             if (e.key === "Enter") onSaveEdit(item);
@@ -2306,14 +2120,11 @@ function CategoryLedgerGrid({
                           }}
                         />
                       </td>
-                      <td className="px-2 py-1.5 border-r text-muted-foreground">
-                        {item.room?.label ?? "—"}
-                      </td>
-                      <td className="px-2 py-1.5 border-r">
+                      <td className="px-3 py-2.5">
                         <select
                           value={editPaidBy}
                           onChange={(e) => setEditPaidBy(e.target.value)}
-                          className="h-7 rounded border bg-background px-1.5 text-xs"
+                          className="h-8 rounded-md border bg-background px-2 text-xs"
                         >
                           {members.map((m) => (
                             <option key={m.id} value={m.id}>
@@ -2322,26 +2133,26 @@ function CategoryLedgerGrid({
                           ))}
                         </select>
                       </td>
-                      <td className="px-2 py-1.5 border-r">
+                      <td className="px-3 py-2.5">
                         <Input
                           inputMode="decimal"
                           value={editAmount}
                           onChange={(e) => setEditAmount(e.target.value)}
-                          className="h-7 text-xs font-mono text-right w-28 ml-auto"
+                          className="h-8 text-sm tabular-nums text-right w-32 ml-auto"
                           onKeyDown={(e) => {
                             if (e.key === "Enter") onSaveEdit(item);
                             if (e.key === "Escape") onCancelEdit();
                           }}
                         />
                       </td>
-                      <td colSpan={2} className="px-2 py-1.5 border-r text-center text-muted-foreground">
-                        Editing…
+                      <td className="px-3 py-2.5 text-right text-xs text-muted-foreground">
+                        —
                       </td>
-                      <td className="px-2 py-1.5 text-center whitespace-nowrap space-x-1">
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
                         <Button
                           type="button"
                           size="sm"
-                          className="h-7 px-2 text-xs"
+                          className="h-8 px-2.5 text-xs"
                           disabled={savingEdit}
                           onClick={() => onSaveEdit(item)}
                         >
@@ -2351,7 +2162,7 @@ function CategoryLedgerGrid({
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="h-7 px-2 text-xs"
+                          className="h-8 px-2 text-xs"
                           onClick={onCancelEdit}
                         >
                           Cancel
@@ -2364,25 +2175,25 @@ function CategoryLedgerGrid({
                 return (
                   <tr
                     key={item.tx.id}
-                    className="odd:bg-background even:bg-muted/20 hover:bg-accent/50 transition-colors"
+                    className="hover:bg-accent/40 transition-colors"
                   >
-                    <td className="px-2.5 py-2 text-center font-mono text-muted-foreground border-r tabular-nums">
+                    <td className="px-3 py-3 text-center text-muted-foreground text-xs tabular-nums">
                       {idx + 1}
                     </td>
                     <td
                       onClick={() => onSelectTransaction(item.tx)}
-                      className="px-2.5 py-2 font-mono border-r whitespace-nowrap cursor-pointer"
+                      className="px-3.5 py-3 text-muted-foreground whitespace-nowrap cursor-pointer tabular-nums"
                     >
                       {item.tx.occurred_on}
                     </td>
-                    {showHeadColumn && (
-                      <td className="px-2.5 py-2 border-r whitespace-nowrap">
+                    {showSubcategoryColumn && (
+                      <td className="px-3.5 py-3 whitespace-nowrap">
                         <span
-                          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium border text-[11px]"
+                          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium border text-xs"
                           style={{
-                            background: `${item.bucket.color}15`,
+                            background: `${item.bucket.color}12`,
                             color: item.bucket.color,
-                            borderColor: `${item.bucket.color}40`,
+                            borderColor: `${item.bucket.color}35`,
                           }}
                         >
                           {item.bucket.shortLabel}
@@ -2391,70 +2202,68 @@ function CategoryLedgerGrid({
                     )}
                     <td
                       onClick={() => onSelectTransaction(item.tx)}
-                      className="px-3 py-2 border-r cursor-pointer"
+                      className="px-4 py-3 cursor-pointer"
                     >
-                      <div className="flex items-start gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span
                           className={cn(
-                            "break-words font-medium",
-                            !item.tx.note && "italic text-muted-foreground font-normal"
+                            "font-medium",
+                            !cleanNote && "italic text-muted-foreground font-normal"
                           )}
                         >
-                          {item.tx.note || "No description"}
+                          {cleanNote || item.bucket.shortLabel}
                         </span>
+                        {item.room && (
+                          <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+                            {item.room.label}
+                          </span>
+                        )}
                         {item.tx.receipt_url && (
-                          <Paperclip className="h-3 w-3 text-primary shrink-0 mt-0.5" />
+                          <Paperclip className="h-3.5 w-3.5 text-primary shrink-0" />
                         )}
                         {item.usedParentFund && (
-                          <span className="rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-1.5 py-0 text-[10px] font-medium shrink-0">
+                          <span className="rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 text-[11px] font-medium">
                             Used {item.usedParentFund}&apos;s funds
                           </span>
                         )}
                       </div>
                     </td>
-                    <td className="px-2.5 py-2 text-muted-foreground border-r whitespace-nowrap">
-                      {item.room?.label ?? "—"}
-                    </td>
-                    <td className="px-2.5 py-2 border-r whitespace-nowrap">
+                    <td className="px-3.5 py-3 text-muted-foreground whitespace-nowrap">
                       {payer?.display_name ?? payer?.email?.split("@")[0] ?? "—"}
                     </td>
                     <td
                       onClick={() => onSelectTransaction(item.tx)}
-                      className="px-3 py-2 text-right font-mono font-semibold tabular-nums border-r whitespace-nowrap cursor-pointer"
+                      className="px-4 py-3 text-right font-semibold tabular-nums whitespace-nowrap cursor-pointer"
                     >
                       <PrivateValue mask="••••">
                         {formatCurrency(amt, currency, locale)}
                       </PrivateValue>
                     </td>
-                    <td className="px-3 py-2 text-right font-mono text-muted-foreground tabular-nums border-r whitespace-nowrap">
+                    <td className="px-4 py-3 text-right text-muted-foreground tabular-nums whitespace-nowrap text-xs">
                       <PrivateValue mask="•••••">
                         {formatCurrency(running, currency, locale)}
                       </PrivateValue>
                     </td>
-                    <td className="px-2 py-2 text-right font-mono text-muted-foreground border-r">
-                      {rowPct}%
-                    </td>
-                    <td className="px-2.5 py-1.5 text-center whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1">
+                    <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => onStartEdit(item)}
-                          className="rounded border px-1.5 py-0.5 text-[10.5px] text-muted-foreground hover:text-foreground hover:bg-background"
-                          title="Edit row inline"
+                          className="rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-background transition-colors"
                         >
                           Edit
                         </button>
                         <select
                           value={item.bucket.id}
                           onChange={(e) => onMoveBucket(item, e.target.value)}
-                          aria-label="Move to sheet"
-                          className="h-6 rounded border bg-background px-1 text-[10.5px] text-muted-foreground hover:text-foreground max-w-[92px]"
+                          aria-label="Move to category"
+                          className="h-7 rounded-md border bg-background px-1.5 text-xs text-muted-foreground hover:text-foreground max-w-[110px]"
                         >
                           {allBuckets
                             .filter((b) => b.id !== "parents")
                             .map((b) => (
                               <option key={b.id} value={b.id}>
-                                → {b.shortLabel}
+                                Move: {b.shortLabel}
                               </option>
                             ))}
                         </select>
@@ -2467,23 +2276,19 @@ function CategoryLedgerGrid({
           </tbody>
           {items.length > 0 && (
             <tfoot>
-              <tr className="bg-emerald-950/10 dark:bg-emerald-950/30 border-t-2 border-emerald-600/50 font-semibold font-mono">
+              <tr className="bg-emerald-500/5 border-t-2 border-emerald-600/30 font-semibold">
                 <td
-                  colSpan={showHeadColumn ? 6 : 5}
-                  className="px-3 py-2.5 border-r"
+                  colSpan={showSubcategoryColumn ? 5 : 4}
+                  className="px-4 py-3.5"
                 >
-                  SHEET TOTAL (=SUM · {items.length} rows)
+                  Category Total ({items.length} {items.length === 1 ? "entry" : "entries"})
                 </td>
-                <td className="px-3 py-2.5 text-right border-r whitespace-nowrap text-sm">
+                <td className="px-4 py-3.5 text-right whitespace-nowrap text-base tabular-nums">
                   <PrivateValue mask="•••••">
                     {formatCurrency(sheetTotal, currency, locale)}
                   </PrivateValue>
                 </td>
-                <td className="px-3 py-2.5 text-right border-r text-muted-foreground">
-                  —
-                </td>
-                <td className="px-2 py-2.5 text-right border-r">100%</td>
-                <td className="px-2.5 py-2.5" />
+                <td colSpan={2} className="px-4 py-3.5" />
               </tr>
             </tfoot>
           )}

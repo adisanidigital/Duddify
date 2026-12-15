@@ -99,7 +99,7 @@ export const DEFAULT_HOME_SETTINGS: HomeTrackerSettings = {
   customRules: [],
   txOverrides: {},
   plannedItems: {},
-  preferredView: "excel",
+  preferredView: "visual",
   showOnOverview: true,
   pinToMobileNav: false,
 };
@@ -1058,7 +1058,21 @@ export function getActiveHomeCategoryIds(
 
 /* ---------- Bucket List Builder ---------- */
 
-export function getAllHomeBuckets(settings: HomeTrackerSettings): HomeBucketDef[] {
+const CUSTOM_PALETTE = [
+  "#0ea5e9",
+  "#8b5cf6",
+  "#ec4899",
+  "#14b8a6",
+  "#f97316",
+  "#eab308",
+  "#10b981",
+  "#6366f1",
+];
+
+export function getAllHomeBuckets(
+  settings: HomeTrackerSettings,
+  allTxs?: Transaction[]
+): HomeBucketDef[] {
   const customDefs: HomeBucketDef[] = settings.customBuckets.map((cb) => ({
     id: cb.id,
     label: cb.label,
@@ -1066,7 +1080,7 @@ export function getAllHomeBuckets(settings: HomeTrackerSettings): HomeBucketDef[
     phase: cb.phase,
     color: cb.color,
     icon: cb.icon || "home",
-    description: `Custom workstream · keywords: ${cb.keywords.join(", ") || "manual"}`,
+    description: `Custom sub-category · keywords: ${cb.keywords.join(", ") || cb.label}`,
     strongPhrases: cb.keywords.filter((k) => k.includes(" ")).map((k) => k.toLowerCase()),
     wordTokens: cb.keywords
       .filter((k) => !k.includes(" ") && k.trim().length <= 4)
@@ -1077,9 +1091,55 @@ export function getAllHomeBuckets(settings: HomeTrackerSettings): HomeBucketDef[
     isCustom: true,
   }));
 
-  // Insert custom buckets right before "other"
   const withoutOther = BUILTIN_HOME_BUCKETS.filter((b) => b.id !== "other");
   const other = BUILTIN_HOME_BUCKETS.find((b) => b.id === "other")!;
+
+  // Also auto-discover any `[Custom Subcategory]` bracket tags saved in Supabase notes
+  // so custom sub-categories created on one partner's phone automatically appear on both phones!
+  if (allTxs && allTxs.length > 0) {
+    const knownNames = new Set<string>([
+      "home",
+      ...Object.keys(LEGACY_BUCKET_TAG_ALIASES),
+    ]);
+    for (const b of [...withoutOther, ...customDefs, other]) {
+      knownNames.add(b.id.toLowerCase());
+      knownNames.add(b.label.toLowerCase());
+      knownNames.add(b.shortLabel.toLowerCase());
+    }
+
+    let colorIdx = customDefs.length;
+    for (const tx of allTxs) {
+      if (!tx.note || tx.type === "income") continue;
+      const matches = tx.note.match(/\[([^\]]+)\]/g);
+      if (!matches) continue;
+      for (const raw of matches) {
+        const inner = raw.slice(1, -1).trim();
+        const lower = inner.toLowerCase();
+        if (!inner || inner.length > 32 || knownNames.has(lower)) continue;
+        knownNames.add(lower);
+        const slug =
+          "custom-" +
+          lower
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, "")
+            .slice(0, 24);
+        customDefs.push({
+          id: slug,
+          label: inner,
+          shortLabel: inner,
+          phase: "renovation",
+          color: CUSTOM_PALETTE[colorIdx++ % CUSTOM_PALETTE.length],
+          icon: "sparkles",
+          description: `Custom Home sub-category`,
+          strongPhrases: inner.includes(" ") ? [lower] : [],
+          wordTokens: !inner.includes(" ") && lower.length <= 4 ? [lower] : [],
+          stems: !inner.includes(" ") && lower.length > 4 ? [lower] : [],
+          isCustom: true,
+        });
+      }
+    }
+  }
+
   return [...withoutOther, ...customDefs, other];
 }
 
@@ -1180,23 +1240,33 @@ export function parseNoteBracketTag(
   return null;
 }
 
-/** Formats a note with an explicit `[ShortLabel]` tag, replacing any prior bucket tag cleanly. */
-export function applyNoteBracketTag(
+/** Strips any known `[ShortLabel]` tag from a note for clean display/editing. */
+export function stripNoteBracketTag(
   currentNote: string | null | undefined,
-  bucket: HomeBucketDef,
   allBuckets: HomeBucketDef[]
 ): string {
+  if (!currentNote) return "";
   const knownTags = new Set<string>(Object.keys(LEGACY_BUCKET_TAG_ALIASES));
   for (const b of allBuckets) {
     knownTags.add(b.id.toLowerCase());
     knownTags.add(b.label.toLowerCase());
     knownTags.add(b.shortLabel.toLowerCase());
   }
-  const stripped = (currentNote ?? "")
-    .replace(/\s*·?\s*\[([^\]]+)\]/g, (full, inner) =>
-      knownTags.has(String(inner).trim().toLowerCase()) ? "" : full
+  return currentNote
+    .replace(/\s*·?\s*\[([^\]]+)\]\s*/g, (full, inner) =>
+      knownTags.has(String(inner).trim().toLowerCase()) ? " " : full
     )
+    .replace(/\s+/g, " ")
     .trim();
+}
+
+/** Formats a note with an explicit `[ShortLabel]` tag, replacing any prior bucket tag cleanly. */
+export function applyNoteBracketTag(
+  currentNote: string | null | undefined,
+  bucket: HomeBucketDef,
+  allBuckets: HomeBucketDef[]
+): string {
+  const stripped = stripNoteBracketTag(currentNote, allBuckets);
   const tag = `[${bucket.shortLabel}]`;
   return stripped ? `${stripped} · ${tag}` : tag;
 }
@@ -1353,7 +1423,7 @@ export function selectAndClassifyHomeTransactions(
 ): ClassifiedHomeTx[] {
   const activeCatIds = getActiveHomeCategoryIds(categories, settings);
   const catById = new Map(categories.map((c) => [c.id, c] as const));
-  const buckets = getAllHomeBuckets(settings);
+  const buckets = getAllHomeBuckets(settings, allTxs);
   const resolved = overrideRange ?? resolveHomeDateRange(settings);
 
   const out: ClassifiedHomeTx[] = [];

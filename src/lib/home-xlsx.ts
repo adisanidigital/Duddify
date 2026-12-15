@@ -332,147 +332,272 @@ function buildStylesXml(currencySymbol: string): string {
 </styleSheet>`;
 }
 
-/* ---------- Native OpenXML Charts for Overview Sheet ---------- */
-
-function buildBarChartXml(sheetName: string, firstRow: number, lastRow: number): string {
-  const escSheet = xmlEscape(sheetName.replace(/'/g, "''"));
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<chartSpace xmlns="http://schemas.openxmlformats.org/drawingml/2006/chart">
-  <chart>
-    <title>
-      <tx>
-        <rich>
-          <a:bodyPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"/>
-          <a:p xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
-            <a:pPr><a:defRPr b="1" sz="1200"/></a:pPr>
-            <a:r><a:t>House Spend by Category Sheet</a:t></a:r>
-          </a:p>
-        </rich>
-      </tx>
-      <overlay val="0"/>
-    </title>
-    <plotArea>
-      <barChart>
-        <barDir val="bar"/>
-        <grouping val="clustered"/>
-        <ser>
-          <idx val="0"/>
-          <order val="0"/>
-          <tx><strRef><f>'${escSheet}'!$E$${firstRow - 1}</f></strRef></tx>
-          <spPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
-            <a:solidFill><a:srgbClr val="0F766E"/></a:solidFill>
-          </spPr>
-          <cat><strRef><f>'${escSheet}'!$B$${firstRow}:$B$${lastRow}</f></strRef></cat>
-          <val><numRef><f>'${escSheet}'!$E$${firstRow}:$E$${lastRow}</f></numRef></val>
-        </ser>
-        <gapWidth val="140"/>
-        <axId val="10"/>
-        <axId val="100"/>
-      </barChart>
-      <catAx>
-        <axId val="10"/>
-        <scaling><orientation val="maxMin"/></scaling>
-        <delete val="0"/>
-        <axPos val="l"/>
-        <majorTickMark val="none"/>
-        <minorTickMark val="none"/>
-        <tickLblPos val="nextTo"/>
-        <crossAx val="100"/>
-        <lblOffset val="100"/>
-      </catAx>
-      <valAx>
-        <axId val="100"/>
-        <scaling><orientation val="minMax"/></scaling>
-        <delete val="0"/>
-        <axPos val="b"/>
-        <majorGridlines/>
-        <majorTickMark val="none"/>
-        <minorTickMark val="none"/>
-        <tickLblPos val="nextTo"/>
-        <crossAx val="10"/>
-      </valAx>
-    </plotArea>
-    <plotVisOnly val="1"/>
-    <dispBlanksAs val="gap"/>
-  </chart>
-</chartSpace>`;
+function stripBracketTagForExcel(note: string | null | undefined): string {
+  if (!note) return "";
+  return note
+    .replace(/\s*·?\s*\[[^\]]+\]\s*$/g, "")
+    .replace(/^\s*\[[^\]]+\]\s*·?\s*/g, "")
+    .trim();
 }
 
-function buildPieChartXml(sheetName: string, firstRow: number, lastRow: number): string {
+/* ---------- Native OpenXML Charts for Overview Sheet ---------- */
+
+interface ChartPoint {
+  label: string;
+  value: number;
+}
+
+function buildBarChartXml(
+  sheetName: string,
+  firstRow: number,
+  lastRow: number,
+  points: ChartPoint[],
+  totalLabel: string,
+  currencySym: string
+): string {
   const escSheet = xmlEscape(sheetName.replace(/'/g, "''"));
+  const strPts = points
+    .map(
+      (p, i) => `<c:pt idx="${i}"><c:v>${xmlEscape(p.label)}</c:v></c:pt>`
+    )
+    .join("");
+  const numPts = points
+    .map((p, i) => `<c:pt idx="${i}"><c:v>${p.value}</c:v></c:pt>`)
+    .join("");
+
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<chartSpace xmlns="http://schemas.openxmlformats.org/drawingml/2006/chart">
-  <chart>
-    <title>
-      <tx>
-        <rich>
-          <a:bodyPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"/>
-          <a:p xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
-            <a:pPr><a:defRPr b="1" sz="1200"/></a:pPr>
-            <a:r><a:t>Cost Share Breakdown (%)</a:t></a:r>
+<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <c:roundedCorners val="1"/>
+  <c:chart>
+    <c:title>
+      <c:tx>
+        <c:rich>
+          <a:bodyPr/>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr><a:defRPr sz="1150" b="1"><a:solidFill><a:srgbClr val="0F172A"/></a:solidFill></a:defRPr></a:pPr>
+            <a:r><a:rPr lang="en-IN" sz="1150" b="1"/><a:t>${xmlEscape(
+              `Categories Taking Most Money (Current Total: ${totalLabel})`
+            )}</a:t></a:r>
           </a:p>
-        </rich>
-      </tx>
-      <overlay val="0"/>
-    </title>
-    <plotArea>
-      <pieChart>
-        <varyColors val="1"/>
-        <ser>
-          <idx val="0"/>
-          <order val="0"/>
-          <tx><strRef><f>'${escSheet}'!$E$${firstRow - 1}</f></strRef></tx>
-          <cat><strRef><f>'${escSheet}'!$B$${firstRow}:$B$${lastRow}</f></strRef></cat>
-          <val><numRef><f>'${escSheet}'!$E$${firstRow}:$E$${lastRow}</f></numRef></val>
-        </ser>
-        <firstSliceAng val="0"/>
-      </pieChart>
-    </plotArea>
-    <legend><legendPos val="r"/><overlay val="0"/></legend>
-    <plotVisOnly val="1"/>
-    <dispBlanksAs val="gap"/>
-  </chart>
-</chartSpace>`;
+        </c:rich>
+      </c:tx>
+      <c:overlay val="0"/>
+    </c:title>
+    <c:autoTitleDeleted val="0"/>
+    <c:plotArea>
+      <c:layout/>
+      <c:barChart>
+        <c:barDir val="bar"/>
+        <c:grouping val="clustered"/>
+        <c:varyColors val="1"/>
+        <c:ser>
+          <c:idx val="0"/>
+          <c:order val="0"/>
+          <c:tx>
+            <c:strRef>
+              <c:f>'${escSheet}'!$D$${firstRow - 1}</c:f>
+              <c:strCache>
+                <c:ptCount val="1"/>
+                <c:pt idx="0"><c:v>Spent Amount</c:v></c:pt>
+              </c:strCache>
+            </c:strRef>
+          </c:tx>
+          <c:dLbls>
+            <c:showLegendKey val="0"/>
+            <c:showVal val="1"/>
+            <c:showCatName val="0"/>
+            <c:showSerName val="0"/>
+            <c:showPercent val="0"/>
+          </c:dLbls>
+          <c:cat>
+            <c:strRef>
+              <c:f>'${escSheet}'!$B$${firstRow}:$B$${lastRow}</c:f>
+              <c:strCache>
+                <c:ptCount val="${points.length}"/>
+                ${strPts}
+              </c:strCache>
+            </c:strRef>
+          </c:cat>
+          <c:val>
+            <c:numRef>
+              <c:f>'${escSheet}'!$D$${firstRow}:$D$${lastRow}</c:f>
+              <c:numCache>
+                <c:formatCode>&quot;${xmlEscape(currencySym)}&quot;#,##0</c:formatCode>
+                <c:ptCount val="${points.length}"/>
+                ${numPts}
+              </c:numCache>
+            </c:numRef>
+          </c:val>
+        </c:ser>
+        <c:gapWidth val="130"/>
+        <c:axId val="10"/>
+        <c:axId val="100"/>
+      </c:barChart>
+      <c:catAx>
+        <c:axId val="10"/>
+        <c:scaling><c:orientation val="maxMin"/></c:scaling>
+        <c:delete val="0"/>
+        <c:axPos val="l"/>
+        <c:majorTickMark val="none"/>
+        <c:minorTickMark val="none"/>
+        <c:tickLblPos val="nextTo"/>
+        <c:crossAx val="100"/>
+        <c:crosses val="autoZero"/>
+        <c:lblOffset val="100"/>
+      </c:catAx>
+      <c:valAx>
+        <c:axId val="100"/>
+        <c:scaling><c:orientation val="minMax"/></c:scaling>
+        <c:delete val="0"/>
+        <c:axPos val="b"/>
+        <c:majorGridlines/>
+        <c:majorTickMark val="none"/>
+        <c:minorTickMark val="none"/>
+        <c:tickLblPos val="nextTo"/>
+        <c:crossAx val="10"/>
+        <c:crosses val="autoZero"/>
+      </c:valAx>
+    </c:plotArea>
+    <c:plotVisOnly val="1"/>
+    <c:dispBlanksAs val="gap"/>
+  </c:chart>
+</c:chartSpace>`;
+}
+
+function buildPieChartXml(
+  sheetName: string,
+  firstRow: number,
+  lastRow: number,
+  points: ChartPoint[],
+  totalLabel: string,
+  currencySym: string
+): string {
+  const escSheet = xmlEscape(sheetName.replace(/'/g, "''"));
+  const strPts = points
+    .map(
+      (p, i) => `<c:pt idx="${i}"><c:v>${xmlEscape(p.label)}</c:v></c:pt>`
+    )
+    .join("");
+  const numPts = points
+    .map((p, i) => `<c:pt idx="${i}"><c:v>${p.value}</c:v></c:pt>`)
+    .join("");
+
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <c:roundedCorners val="1"/>
+  <c:chart>
+    <c:title>
+      <c:tx>
+        <c:rich>
+          <a:bodyPr/>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr><a:defRPr sz="1150" b="1"><a:solidFill><a:srgbClr val="0F172A"/></a:solidFill></a:defRPr></a:pPr>
+            <a:r><a:rPr lang="en-IN" sz="1150" b="1"/><a:t>${xmlEscape(
+              `Expense Share % (Total: ${totalLabel})`
+            )}</a:t></a:r>
+          </a:p>
+        </c:rich>
+      </c:tx>
+      <c:overlay val="0"/>
+    </c:title>
+    <c:autoTitleDeleted val="0"/>
+    <c:plotArea>
+      <c:layout/>
+      <c:pieChart>
+        <c:varyColors val="1"/>
+        <c:ser>
+          <c:idx val="0"/>
+          <c:order val="0"/>
+          <c:tx>
+            <c:strRef>
+              <c:f>'${escSheet}'!$D$${firstRow - 1}</c:f>
+              <c:strCache>
+                <c:ptCount val="1"/>
+                <c:pt idx="0"><c:v>Spent Amount</c:v></c:pt>
+              </c:strCache>
+            </c:strRef>
+          </c:tx>
+          <c:dLbls>
+            <c:showLegendKey val="0"/>
+            <c:showVal val="0"/>
+            <c:showCatName val="0"/>
+            <c:showSerName val="0"/>
+            <c:showPercent val="1"/>
+          </c:dLbls>
+          <c:cat>
+            <c:strRef>
+              <c:f>'${escSheet}'!$B$${firstRow}:$B$${lastRow}</c:f>
+              <c:strCache>
+                <c:ptCount val="${points.length}"/>
+                ${strPts}
+              </c:strCache>
+            </c:strRef>
+          </c:cat>
+          <c:val>
+            <c:numRef>
+              <c:f>'${escSheet}'!$D$${firstRow}:$D$${lastRow}</c:f>
+              <c:numCache>
+                <c:formatCode>&quot;${xmlEscape(currencySym)}&quot;#,##0</c:formatCode>
+                <c:ptCount val="${points.length}"/>
+                ${numPts}
+              </c:numCache>
+            </c:numRef>
+          </c:val>
+        </c:ser>
+        <c:firstSliceAng val="0"/>
+      </c:pieChart>
+    </c:plotArea>
+    <c:legend>
+      <c:legendPos val="r"/>
+      <c:overlay val="0"/>
+    </c:legend>
+    <c:plotVisOnly val="1"/>
+    <c:dispBlanksAs val="gap"/>
+  </c:chart>
+</c:chartSpace>`;
 }
 
 function buildDrawing1Xml(): string {
+  // Place both charts front-and-center in Columns A..G, Rows 11..27 so they are immediately visible!
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<wsDr xmlns="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing">
-  <oneCellAnchor>
-    <from><col>8</col><colOff>95250</colOff><row>3</row><rowOff>0</rowOff></from>
-    <ext cx="5800000" cy="3100000"/>
-    <graphicFrame>
-      <nvGraphicFramePr>
-        <cNvPr id="1" name="Spend Bar Chart"/>
-        <cNvGraphicFramePr/>
-      </nvGraphicFramePr>
-      <xfrm/>
-      <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+  <xdr:twoCellAnchor>
+    <xdr:from><xdr:col>0</xdr:col><xdr:colOff>38100</xdr:colOff><xdr:row>10</xdr:row><xdr:rowOff>38100</xdr:rowOff></xdr:from>
+    <xdr:to><xdr:col>4</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>26</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>
+    <xdr:graphicFrame macro="">
+      <xdr:nvGraphicFramePr>
+        <xdr:cNvPr id="2" name="Categories Taking Most Money"/>
+        <xdr:cNvGraphicFramePr/>
+      </xdr:nvGraphicFramePr>
+      <xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>
+      <a:graphic>
         <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">
           <c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId1"/>
         </a:graphicData>
       </a:graphic>
-    </graphicFrame>
-    <clientData/>
-  </oneCellAnchor>
-  <oneCellAnchor>
-    <from><col>8</col><colOff>95250</colOff><row>21</row><rowOff>0</rowOff></from>
-    <ext cx="5800000" cy="3000000"/>
-    <graphicFrame>
-      <nvGraphicFramePr>
-        <cNvPr id="2" name="Cost Share Pie Chart"/>
-        <cNvGraphicFramePr/>
-      </nvGraphicFramePr>
-      <xfrm/>
-      <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+    </xdr:graphicFrame>
+    <xdr:clientData/>
+  </xdr:twoCellAnchor>
+  <xdr:twoCellAnchor>
+    <xdr:from><xdr:col>4</xdr:col><xdr:colOff>76200</xdr:colOff><xdr:row>10</xdr:row><xdr:rowOff>38100</xdr:rowOff></xdr:from>
+    <xdr:to><xdr:col>7</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>26</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>
+    <xdr:graphicFrame macro="">
+      <xdr:nvGraphicFramePr>
+        <xdr:cNvPr id="3" name="Expense Share Pie Chart"/>
+        <xdr:cNvGraphicFramePr/>
+      </xdr:nvGraphicFramePr>
+      <xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>
+      <a:graphic>
         <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">
           <c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId2"/>
         </a:graphicData>
       </a:graphic>
-    </graphicFrame>
-    <clientData/>
-  </oneCellAnchor>
-</wsDr>`;
+    </xdr:graphicFrame>
+    <xdr:clientData/>
+  </xdr:twoCellAnchor>
+</xdr:wsDr>`;
 }
 
 /* ---------- PKZIP (STORE) Builder ---------- */
@@ -712,9 +837,10 @@ function buildDedicatedCategorySheet({
     running += amt;
     const payer = memberById.get(item.tx.paid_by ?? item.tx.user_id);
     const zebra = idx % 2 === 1;
+    const cleanDesc = stripBracketTagForExcel(item.tx.note) || bs.bucket.shortLabel;
     const noteDisplay = item.usedParentFund
-      ? `${item.tx.note ?? ""} (Used ${item.usedParentFund}'s funds)`.trim()
-      : item.tx.note ?? "";
+      ? `${cleanDesc} (Used ${item.usedParentFund}'s funds)`.trim()
+      : cleanDesc;
 
     rows.push([
       { v: idx + 1, s: "int" },
@@ -816,8 +942,11 @@ export function buildHomeTrackerXlsx({
   const acqCount = acqBuckets.reduce((s, b) => s + b.count, 0);
   const acqBudget = acqBuckets.reduce((s, b) => s + (b.budget ?? 0), 0);
 
-  // Prepare Individual Trade Sheets (Carpentry, Tiles & Civil, Plumbing, Electrical, Water, etc.)
+  // Prepare Individual Trade Sheets (Carpentry, Tiles & Civil, Plumbing, Electrical, Water, + any custom sub-categories!)
   const tradeBucketList: { sheetName: string; bs: BucketSummary }[] = [];
+  const seenTradeIds = new Set<string>(ACQUISITION_IDS);
+  seenTradeIds.add("parents");
+
   for (const id of TRADE_TAB_IDS) {
     const bs = summaryById.get(id);
     if (bs) {
@@ -825,18 +954,16 @@ export function buildHomeTrackerXlsx({
         sheetName: sanitizeSheetName(bs.bucket.shortLabel, usedSheetNames),
         bs,
       });
+      seenTradeIds.add(id);
     }
   }
-  if (settings?.customBuckets) {
-    for (const cb of settings.customBuckets) {
-      const bs = summaryById.get(cb.id);
-      if (bs) {
-        tradeBucketList.push({
-          sheetName: sanitizeSheetName(bs.bucket.shortLabel, usedSheetNames),
-          bs,
-        });
-      }
-    }
+  for (const bs of summary.bucketSummaries) {
+    if (seenTradeIds.has(bs.bucket.id) || bs.bucket.id === "other") continue;
+    tradeBucketList.push({
+      sheetName: sanitizeSheetName(bs.bucket.shortLabel, usedSheetNames),
+      bs,
+    });
+    seenTradeIds.add(bs.bucket.id);
   }
   const otherBs = summaryById.get("other");
   if (otherBs && otherBs.count > 0) {
@@ -970,7 +1097,7 @@ export function buildHomeTrackerXlsx({
       { v: idx + 1, s: "int" },
       { v: item.tx.occurred_on, s: zebra ? "textZebra" : "text" },
       { v: item.bucket.shortLabel, s: "textBold" },
-      { v: item.tx.note ?? "", s: zebra ? "textZebra" : "text" },
+      { v: stripBracketTagForExcel(item.tx.note) || item.bucket.shortLabel, s: zebra ? "textZebra" : "text" },
       { v: payer?.display_name ?? payer?.email?.split("@")[0] ?? "—", s: zebra ? "textZebra" : "text" },
       {
         v: item.usedParentFund ? `Used ${item.usedParentFund}'s funds` : "Couple Own Funds",
@@ -1035,12 +1162,22 @@ export function buildHomeTrackerXlsx({
   // =========================================================================
   // SHEET 1: OVERVIEW & EXECUTIVE CHARTS (Cross-Sheet Live Links + 2 Native Charts!)
   // =========================================================================
-  const overviewFirstCatRow = 13;
-  const totalCatRows = 1 + tradeBucketList.length; // Row 13 = Acquisition, Rows 14.. = Trade sheets
+  // Only include categories with >0% spend in charts, sorted biggest to smallest!
+  const activeChartItems = summary.bucketSummaries
+    .filter((bs) => bs.bucket.id !== "parents" && bs.total > 0)
+    .sort((a, b) => b.total - a.total);
+  const hasCharts = activeChartItems.length > 0;
+  const formattedTotal = `${sym}${Math.round(summary.totalProjectSpend).toLocaleString("en-IN")}`;
+
+  const overviewFirstCatRow = hasCharts ? 31 : 13;
+  const totalCatRows = 1 + tradeBucketList.length;
   const overviewLastCatRow = overviewFirstCatRow + totalCatRows - 1;
   const overviewTotalRow = overviewLastCatRow + 1;
 
   const escRef = (name: string) => `'${name.replace(/'/g, "''")}'`;
+  const tradeSheetByBucketId = new Map(
+    tradeBucketList.map((t) => [t.bs.bucket.id, t.sheetName] as const)
+  );
 
   const execRows: (CellSpec | null)[][] = [
     [
@@ -1052,7 +1189,7 @@ export function buildHomeTrackerXlsx({
     ],
     [
       {
-        v: `Window: ${rangeLabel} · Exported ${new Date().toISOString().slice(0, 10)} · Multi-Tab Cost Control Tracker`,
+        v: `Current Total Spend: ${formattedTotal} · Window: ${rangeLabel} · Exported ${new Date().toISOString().slice(0, 10)}`,
         s: "bannerSub",
       },
       null, null, null, null, null, null,
@@ -1066,7 +1203,7 @@ export function buildHomeTrackerXlsx({
       null, null, null,
     ],
     [
-      { v: "Total House Project Spend (=SUM of Tabs)", s: "textBold" },
+      { v: "Current Total House Spend (=SUM of Tabs)", s: "textBold" },
       {
         v: summary.totalProjectSpend,
         f: `E${overviewTotalRow}`,
@@ -1110,7 +1247,34 @@ export function buildHomeTrackerXlsx({
       },
     ],
     [],
-    [],
+  ];
+
+  if (hasCharts) {
+    // Row 10: Chart Section Header
+    execRows.push([
+      {
+        v: `EXPENSE CHARTS — WHICH CATEGORY IS TAKING MOST MONEY (CURRENT TOTAL: ${formattedTotal})`,
+        s: "sectionHeader",
+      },
+      { v: "", s: "sectionHeader" },
+      { v: "", s: "sectionHeader" },
+      { v: "", s: "sectionHeader" },
+      { v: "", s: "sectionHeader" },
+      { v: "", s: "sectionHeader" },
+      { v: "", s: "sectionHeader" },
+    ]);
+    // Rows 11..27: Clean dedicated canvas right in Columns A..G where Chart 1 & Chart 2 sit side-by-side!
+    for (let i = 0; i < 17; i++) {
+      execRows.push([]);
+    }
+    // Row 28: Spacer
+    execRows.push([]);
+  } else {
+    // Row 10: Spacer
+    execRows.push([]);
+  }
+
+  execRows.push(
     [
       { v: "WORKSHEET-WISE BUDGET VS. ACTUAL CONTROL TABLE", s: "sectionHeader" },
       { v: "", s: "sectionHeader" },
@@ -1120,7 +1284,6 @@ export function buildHomeTrackerXlsx({
       { v: "", s: "sectionHeader" },
       { v: "", s: "sectionHeader" },
     ],
-    // Row 12 (`overviewTableHeaderRow`):
     [
       { v: "#", s: "header" },
       { v: "Worksheet Tab", s: "header" },
@@ -1129,10 +1292,10 @@ export function buildHomeTrackerXlsx({
       { v: "Actual Spend", s: "header" },
       { v: "Variance", s: "header" },
       { v: "% Share", s: "header" },
-    ],
-  ];
+    ]
+  );
 
-  // Row 13: Purchase, Loan & Legal (cross-sheet live formula!)
+  // First Cat Row: Purchase, Loan & Legal (cross-sheet live formula!)
   const acqShare = summary.totalProjectSpend
     ? acqTotal / summary.totalProjectSpend
     : 0;
@@ -1154,7 +1317,7 @@ export function buildHomeTrackerXlsx({
     },
   ]);
 
-  // Rows 14..N: Every Dedicated Trade Sheet (cross-sheet live formula referencing each tab's B4 & D4 & D5!)
+  // Every Dedicated Trade Sheet (cross-sheet live formula referencing each tab's B4 & D4 & D5!)
   tradeBucketList.forEach(({ sheetName, bs }, i) => {
     const rNum = overviewFirstCatRow + 1 + i;
     const share = summary.totalProjectSpend
@@ -1178,7 +1341,6 @@ export function buildHomeTrackerXlsx({
         s: "percent",
       },
     ]);
-    void makeVisualBar;
   });
 
   // Grand Total Row on Overview
@@ -1208,6 +1370,94 @@ export function buildHomeTrackerXlsx({
       s: "totalPercent",
     },
   ]);
+
+  // Active Non-Zero Spend Ranking Table (Excludes 0% Categories — Feeds Embedded Charts!)
+  let chartFirstRow = 0;
+  let chartLastRow = 0;
+  const chartPoints: ChartPoint[] = [];
+
+  if (hasCharts) {
+    execRows.push(
+      [],
+      [
+        {
+          v: "ACTIVE CATEGORIES RANKED BY SPEND (0% CATEGORIES EXCLUDED · POWERS CHARTS ABOVE)",
+          s: "sectionHeader",
+        },
+        { v: "", s: "sectionHeader" },
+        { v: "", s: "sectionHeader" },
+        { v: "", s: "sectionHeader" },
+        { v: "", s: "sectionHeader" },
+        { v: "", s: "sectionHeader" },
+        { v: "", s: "sectionHeader" },
+      ],
+      [
+        { v: "Rank", s: "header" },
+        { v: "Active Category", s: "header" },
+        { v: "Entries", s: "header" },
+        { v: "Spent Amount", s: "header" },
+        { v: "% of Total", s: "header" },
+        { v: "Visual Share", s: "header" },
+        { v: "Worksheet Tab", s: "header" },
+      ]
+    );
+
+    chartFirstRow = execRows.length + 1;
+    activeChartItems.forEach((bs, idx) => {
+      const rNum = chartFirstRow + idx;
+      const acqIdx = acqBuckets.findIndex((x) => x.bucket.id === bs.bucket.id);
+      const tSheet = tradeSheetByBucketId.get(bs.bucket.id);
+      const liveFormula =
+        acqIdx >= 0
+          ? `${escRef(acqSheetName)}!E${5 + acqIdx}`
+          : tSheet
+          ? `${escRef(tSheet)}!D4`
+          : undefined;
+      const sourceTab = acqIdx >= 0 ? acqSheetName : tSheet ?? bs.bucket.shortLabel;
+      const share = summary.totalProjectSpend
+        ? bs.total / summary.totalProjectSpend
+        : 0;
+
+      chartPoints.push({ label: bs.bucket.shortLabel, value: bs.total });
+
+      execRows.push([
+        { v: idx + 1, s: "int" },
+        { v: bs.bucket.shortLabel, s: "textBold" },
+        { v: bs.count, s: "int" },
+        { v: bs.total, f: liveFormula, s: "currencyBold" },
+        {
+          v: share,
+          f: `IF($B$5>0,D${rNum}/$B$5,0)`,
+          s: "percent",
+        },
+        { v: makeVisualBar(share, 14), s: "barText" },
+        { v: sourceTab, s: "muted" },
+      ]);
+    });
+    chartLastRow = execRows.length;
+
+    execRows.push([
+      { v: "", s: "totalLabel" },
+      { v: "CURRENT TOTAL ACTIVE SPEND", s: "totalLabel" },
+      {
+        v: activeChartItems.reduce((s, b) => s + b.count, 0),
+        f: `SUM(C${chartFirstRow}:C${chartLastRow})`,
+        s: "totalInt",
+      },
+      {
+        v: summary.totalProjectSpend,
+        f: `SUM(D${chartFirstRow}:D${chartLastRow})`,
+        s: "totalCurrency",
+      },
+      {
+        v: 1,
+        f: `SUM(E${chartFirstRow}:E${chartLastRow})`,
+        s: "totalPercent",
+      },
+      { v: "", s: "totalLabel" },
+      { v: "", s: "totalLabel" },
+    ]);
+  }
 
   // =========================================================================
   // SHEET N+1: FUNDING SPLIT (SANIDHYA, ADI & PARENTS)
@@ -1351,7 +1601,7 @@ export function buildHomeTrackerXlsx({
       { v: idx + 1, s: "int" },
       { v: item.tx.occurred_on, s: zebra ? "textZebra" : "text" },
       { v: item.bucket.shortLabel, s: "textBold" },
-      { v: item.tx.note ?? "", s: zebra ? "textZebra" : "text" },
+      { v: stripBracketTagForExcel(item.tx.note) || item.bucket.shortLabel, s: zebra ? "textZebra" : "text" },
       { v: item.room?.label ?? "", s: "muted" },
       { v: payer?.display_name ?? payer?.email?.split("@")[0] ?? "—", s: zebra ? "textZebra" : "text" },
       { v: amt, s: zebra ? "currencyZebra" : "currency" },
@@ -1380,9 +1630,9 @@ export function buildHomeTrackerXlsx({
   const sheets: SheetSpec[] = [
     {
       name: overviewSheetName,
-      colWidths: [7, 30, 11, 18, 18, 18, 13],
+      colWidths: [8, 30, 11, 18, 18, 18, 22],
       merges: ["A1:G1", "A2:G2"],
-      hasDrawing1: true,
+      hasDrawing1: hasCharts,
       rows: execRows,
     },
     {
@@ -1419,9 +1669,13 @@ export function buildHomeTrackerXlsx({
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
   <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
-  <Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>
+  ${
+    hasCharts
+      ? `<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>
   <Override PartName="/xl/charts/chart1.xml" ContentType="application/vnd.openxmlformats-drawingml.chart+xml"/>
-  <Override PartName="/xl/charts/chart2.xml" ContentType="application/vnd.openxmlformats-drawingml.chart+xml"/>
+  <Override PartName="/xl/charts/chart2.xml" ContentType="application/vnd.openxmlformats-drawingml.chart+xml"/>`
+      : ""
+  }
   ${sheets
     .map(
       (_, i) =>
@@ -1477,21 +1731,39 @@ export function buildHomeTrackerXlsx({
     { path: "xl/workbook.xml", data: enc.encode(workbookXml) },
     { path: "xl/_rels/workbook.xml.rels", data: enc.encode(wbRelsXml) },
     { path: "xl/styles.xml", data: enc.encode(buildStylesXml(sym)) },
-    { path: "xl/worksheets/_rels/sheet1.xml.rels", data: enc.encode(sheet1RelsXml) },
-    { path: "xl/drawings/drawing1.xml", data: enc.encode(buildDrawing1Xml()) },
-    { path: "xl/drawings/_rels/drawing1.xml.rels", data: enc.encode(drawing1RelsXml) },
-    {
-      path: "xl/charts/chart1.xml",
-      data: enc.encode(
-        buildBarChartXml(overviewSheetName, overviewFirstCatRow, overviewLastCatRow)
-      ),
-    },
-    {
-      path: "xl/charts/chart2.xml",
-      data: enc.encode(
-        buildPieChartXml(overviewSheetName, overviewFirstCatRow, overviewLastCatRow)
-      ),
-    },
+    ...(hasCharts
+      ? [
+          { path: "xl/worksheets/_rels/sheet1.xml.rels", data: enc.encode(sheet1RelsXml) },
+          { path: "xl/drawings/drawing1.xml", data: enc.encode(buildDrawing1Xml()) },
+          { path: "xl/drawings/_rels/drawing1.xml.rels", data: enc.encode(drawing1RelsXml) },
+          {
+            path: "xl/charts/chart1.xml",
+            data: enc.encode(
+              buildBarChartXml(
+                overviewSheetName,
+                chartFirstRow,
+                chartLastRow,
+                chartPoints,
+                formattedTotal,
+                sym
+              )
+            ),
+          },
+          {
+            path: "xl/charts/chart2.xml",
+            data: enc.encode(
+              buildPieChartXml(
+                overviewSheetName,
+                chartFirstRow,
+                chartLastRow,
+                chartPoints,
+                formattedTotal,
+                sym
+              )
+            ),
+          },
+        ]
+      : []),
     ...sheets.map((s, i) => ({
       path: `xl/worksheets/sheet${i + 1}.xml`,
       data: enc.encode(buildWorksheetXml(s)),
